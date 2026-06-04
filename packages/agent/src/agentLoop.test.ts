@@ -1,9 +1,13 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { AfusConfigSchema } from "@afus/privacy";
 import { startAgentLoop } from "./agentLoop.js";
+
+const execFileAsync = promisify(execFile);
 
 const config = AfusConfigSchema.parse({
   local: { provider: "fake", model: "fake", temperature: 0.1 },
@@ -56,5 +60,73 @@ describe("startAgentLoop", () => {
 
     expect(JSON.stringify(result.session.messages)).toContain("/tmp/afus-loop-safe-");
     expect(JSON.stringify(result.session.messages)).not.toContain("open '/etc/hostname'");
+  });
+
+  it("previews patches and requires edit approval before applying them", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-patch-"));
+    await execFileAsync("git", ["init"], { cwd });
+    await fs.writeFile(path.join(cwd, "target.txt"), "before\n");
+    await execFileAsync("git", ["add", "target.txt"], { cwd });
+    await execFileAsync("git", ["-c", "user.email=afus@example.com", "-c", "user.name=Afus", "commit", "-m", "init"], { cwd });
+    const patch = `diff --git a/target.txt b/target.txt
+--- a/target.txt
++++ b/target.txt
+@@ -1 +1 @@
+-before
++after
+`;
+    const approvals: Array<{ kind: string; summary: string }> = [];
+    const provider = {
+      async isReachable() {
+        return true;
+      },
+      async chat(messages: Array<{ role: string; content: string }>) {
+        if (messages.some((message) => message.content.includes("Observation from apply_patch"))) {
+          return JSON.stringify({ type: "final_answer", message: "patched" });
+        }
+        return JSON.stringify({ type: "tool_call", tool: "apply_patch", args: { patch } });
+      }
+    };
+
+    const result = await startAgentLoop("patch target", config, cwd, {
+      provider,
+      approve: async (kind, summary) => {
+        approvals.push({ kind, summary });
+        return true;
+      }
+    });
+
+    expect(result.message).toBe("patched");
+    expect(approvals).toEqual([{ kind: "edit", summary: expect.stringContaining("Patch preview") }]);
+    expect(approvals[0].summary).toContain("target.txt");
+    await expect(fs.readFile(path.join(cwd, "target.txt"), "utf8")).resolves.toBe("after\n");
+  });
+
+  it("does not apply a previewed patch when edit approval is denied", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-patch-deny-"));
+    await execFileAsync("git", ["init"], { cwd });
+    await fs.writeFile(path.join(cwd, "target.txt"), "before\n");
+    await execFileAsync("git", ["add", "target.txt"], { cwd });
+    await execFileAsync("git", ["-c", "user.email=afus@example.com", "-c", "user.name=Afus", "commit", "-m", "init"], { cwd });
+    const patch = `diff --git a/target.txt b/target.txt
+--- a/target.txt
++++ b/target.txt
+@@ -1 +1 @@
+-before
++after
+`;
+    const provider = {
+      async isReachable() {
+        return true;
+      },
+      async chat() {
+        return JSON.stringify({ type: "tool_call", tool: "apply_patch", args: { patch } });
+      }
+    };
+
+    const result = await startAgentLoop("patch target", config, cwd, { provider, maxSteps: 1, approve: async () => false });
+
+    expect(JSON.stringify(result.session.messages)).toContain("user denied apply_patch");
+    await expect(fs.readFile(path.join(cwd, "target.txt"), "utf8")).resolves.toBe("before\n");
   });
 });

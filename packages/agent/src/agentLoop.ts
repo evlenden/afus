@@ -2,7 +2,7 @@ import { buildContext } from "@afus/context";
 import { AnthropicProvider } from "@afus/providers";
 import { buildPacket, formatPacketPreview, type AfusConfig } from "@afus/privacy";
 import { createSession, saveSession, type AfusSession } from "@afus/storage";
-import { availableTools, toolRegistry, type ToolName } from "@afus/tools";
+import { availableTools, previewPatch, toolRegistry, type ToolName } from "@afus/tools";
 import { parseModelAction } from "./action.js";
 import { confirmPermission, type PermissionKind } from "./permissions.js";
 import { isStuck } from "./stuckDetector.js";
@@ -116,15 +116,38 @@ export async function startAgentLoop(task: string, config: AfusConfig, cwd = pro
       continue;
     }
 
-    const summary = action.tool === "run_command" ? String(action.args.command ?? "") : `${action.tool} ${JSON.stringify(action.args)}`;
-    const allowed = await approve(permissionKind, summary, config);
-    if (!allowed) {
-      session.messages.push({ role: "user", content: `Observation: user denied ${action.tool}` });
-      await persistIfNeeded(cwd, session, options);
-      continue;
-    }
     const safeArgs = { ...action.args };
     delete (safeArgs as Record<string, unknown>).cwd;
+    const summary = action.tool === "run_command" ? String(safeArgs.command ?? "") : `${action.tool} ${JSON.stringify(safeArgs)}`;
+
+    if (action.tool === "apply_patch") {
+      try {
+        const preview = await previewPatch({ cwd, patch: String(safeArgs.patch ?? "") });
+        const previewSummary = `${preview.summary}\n\nFiles:\n${preview.files.map((file) => `- ${file}`).join("\n")}\n\n${preview.stderr ? `git apply --check stderr:\n${preview.stderr}` : "git apply --check passed."}`;
+        if (!preview.ok) {
+          session.messages.push({ role: "user", content: `Observation from apply_patch preview: ${previewSummary}` });
+          await persistIfNeeded(cwd, session, options);
+          continue;
+        }
+        const allowed = await approve("edit", previewSummary, config);
+        if (!allowed) {
+          session.messages.push({ role: "user", content: "Observation: user denied apply_patch" });
+          await persistIfNeeded(cwd, session, options);
+          continue;
+        }
+      } catch (error: any) {
+        session.messages.push({ role: "user", content: `Observation from apply_patch preview: ${error.message}` });
+        await persistIfNeeded(cwd, session, options);
+        continue;
+      }
+    } else {
+      const allowed = await approve(permissionKind, summary, config);
+      if (!allowed) {
+        session.messages.push({ role: "user", content: `Observation: user denied ${action.tool}` });
+        await persistIfNeeded(cwd, session, options);
+        continue;
+      }
+    }
     try {
       const result = await toolRegistry.run(action.tool as ToolName, { ...safeArgs, cwd });
       if (action.tool === "run_command" || action.tool === "apply_patch") session.localAttempts.push(JSON.stringify(result).slice(0, 1000));
