@@ -1,0 +1,2 @@
+import fs from "node:fs"; import path from "node:path"; import pc from "picocolors"; import { DEFAULT_CONFIG, DEFAULT_IGNORE } from "@afus/privacy";
+export function initCommand(){ const cwd=process.cwd(); const cfg=path.join(cwd,".afus.yml"); const ign=path.join(cwd,".afusignore"); if(!fs.existsSync(cfg)) fs.writeFileSync(cfg, DEFAULT_CONFIG); if(!fs.existsSync(ign)) fs.writeFileSync(ign, DEFAULT_IGNORE); console.log(pc.green("Created Afus config files:")); console.log(`- ${cfg}`); console.log(`- ${ign}`); }

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+packages/*/dist/
+*.tsbuildinfo
+.afus/
+.afus.yml
+.afusignore
+.env
+.env.*
+!.env.example
+.DS_Store
+coverage/

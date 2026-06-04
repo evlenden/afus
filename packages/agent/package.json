@@ -1,0 +1,17 @@
+{
+  "name": "@afus/agent",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": { "build": "tsup" },
+  "dependencies": {
+    "@afus/context": "workspace:*",
+    "@afus/providers": "workspace:*",
+    "@afus/privacy": "workspace:*",
+    "@afus/storage": "workspace:*",
+    "@afus/tools": "workspace:*",
+    "prompts": "latest",
+    "@types/prompts": "latest"
+  }
+}

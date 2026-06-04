@@ -1,0 +1,2 @@
+import { spawn } from "node:child_process";
+export async function applyPatch(args: { cwd: string; patch: string }) { return await new Promise<{ ok: boolean; stdout: string; stderr: string }>(resolve=>{ const p=spawn("git", ["apply", "--whitespace=fix", "-"], { cwd: args.cwd }); let stdout="", stderr=""; p.stdout.on("data",d=>stdout+=d); p.stderr.on("data",d=>stderr+=d); p.on("close",code=>resolve({ok: code===0, stdout, stderr})); p.stdin.end(args.patch); }); }

@@ -1,0 +1,1 @@
+export function selectFilesForPacket(files: string[], explicit: string[] = []) { return Array.from(new Set([...explicit, ...files.filter(f=>/package.json|pyproject.toml|test|spec|auth|session|login/i.test(f)).slice(0,12)])); }

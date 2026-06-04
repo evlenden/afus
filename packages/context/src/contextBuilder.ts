@@ -1,0 +1,1 @@
+import { repoMap } from "./repoMap.js"; import { selectFilesForPacket } from "./fileSelector.js"; export async function buildContext(cwd: string, explicit: string[] = []) { const files=await repoMap(cwd); return selectFilesForPacket(files, explicit); }

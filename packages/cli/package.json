@@ -1,0 +1,22 @@
+{
+  "name": "@afus/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": { "afus": "dist/index.js" },
+  "scripts": { "build": "tsup", "dev": "tsx src/index.ts" },
+  "dependencies": {
+    "@afus/agent": "workspace:*",
+    "@afus/context": "workspace:*",
+    "@afus/privacy": "workspace:*",
+    "@afus/providers": "workspace:*",
+    "@afus/storage": "workspace:*",
+    "@afus/tools": "workspace:*",
+    "commander": "latest",
+    "prompts": "latest",
+    "picocolors": "latest",
+    "ora": "latest",
+    "yaml": "latest",
+    "zod": "latest"
+  },
+  "devDependencies": { "@types/prompts": "latest" }
+}

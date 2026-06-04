@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@afus/agent": ["packages/agent/src/index.ts"],
+      "@afus/context": ["packages/context/src/index.ts"],
+      "@afus/privacy": ["packages/privacy/src/index.ts"],
+      "@afus/providers": ["packages/providers/src/index.ts"],
+      "@afus/storage": ["packages/storage/src/index.ts"],
+      "@afus/tools": ["packages/tools/src/index.ts"]
+    }
+  },
+  "include": ["packages/**/*.ts"],
+  "exclude": ["packages/**/dist/**", "node_modules"]
+}

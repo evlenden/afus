@@ -1,0 +1,2 @@
+import { spawn } from "node:child_process";
+export async function runCommand(args: { cwd: string; command: string; timeoutMs?: number }) { return await new Promise<{ exitCode: number|null; stdout: string; stderr: string }>(resolve=>{ const p=spawn(args.command, { cwd: args.cwd, shell: true }); let stdout="", stderr=""; const t=setTimeout(()=>p.kill("SIGTERM"), args.timeoutMs ?? 120000); p.stdout.on("data",d=>stdout+=d); p.stderr.on("data",d=>stderr+=d); p.on("close",code=>{ clearTimeout(t); resolve({ exitCode: code, stdout, stderr }); }); }); }

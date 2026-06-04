@@ -1,0 +1,81 @@
+import fs from "node:fs";
+import path from "node:path";
+import YAML from "yaml";
+import { z } from "zod";
+
+export const AfusConfigSchema = z.object({
+  local: z.object({ provider: z.string().default("ollama"), model: z.string(), temperature: z.number().default(0.1) }),
+  cloud: z.object({ provider: z.string().default("anthropic"), model: z.string(), mode: z.literal("manual_only").default("manual_only") }),
+  privacy: z.object({ require_confirmation: z.boolean().default(true), audit_cloud_calls: z.boolean().default(true), never_send: z.array(z.string()).default([]) }),
+  permissions: z.object({
+    read: z.object({ default: z.enum(["allow", "ask", "deny"]).default("allow") }),
+    edit: z.object({ default: z.enum(["allow", "ask", "deny"]).default("ask") }),
+    bash: z.object({ default: z.enum(["allow", "ask", "deny"]).default("ask"), allow: z.array(z.string()).default([]), deny: z.array(z.string()).default([]) })
+  }),
+  context: z.object({ max_cloud_tokens: z.number().default(12000), include_git_diff: z.boolean().default(true), include_test_output: z.boolean().default(true), include_local_attempts: z.boolean().default(true) })
+});
+export type AfusConfig = z.infer<typeof AfusConfigSchema>;
+
+export const DEFAULT_CONFIG = `local:
+  provider: ollama
+  model: qwen2.5-coder:7b
+  temperature: 0.1
+cloud:
+  provider: anthropic
+  model: claude-sonnet
+  mode: manual_only
+privacy:
+  require_confirmation: true
+  audit_cloud_calls: true
+  never_send:
+    - ".env*"
+    - "secrets/**"
+    - "customer_data/**"
+    - "*.pem"
+    - "*.key"
+    - "prisma/*.db"
+    - "data/**"
+permissions:
+  read:
+    default: allow
+  edit:
+    default: ask
+  bash:
+    default: ask
+    allow:
+      - "npm test"
+      - "npm run test"
+      - "npm run build"
+      - "pytest"
+      - "git status"
+      - "git diff"
+    deny:
+      - "rm -rf *"
+      - "sudo *"
+      - "curl * | sh"
+      - "git push"
+      - "scp *"
+      - "ssh *"
+context:
+  max_cloud_tokens: 12000
+  include_git_diff: true
+  include_test_output: true
+  include_local_attempts: true
+`;
+export const DEFAULT_IGNORE = `.env*
+secrets/**
+customer_data/**
+*.pem
+*.key
+prisma/*.db
+data/**
+node_modules/**
+dist/**
+.git/**
+`;
+
+export function loadConfig(cwd = process.cwd()): AfusConfig {
+  const file = path.join(cwd, ".afus.yml");
+  if (!fs.existsSync(file)) throw new Error(`Missing .afus.yml. Run afus init in ${cwd}.`);
+  return AfusConfigSchema.parse(YAML.parse(fs.readFileSync(file, "utf8")));
+}

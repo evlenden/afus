@@ -1,0 +1,1 @@
+import { listFiles } from "@afus/tools"; export async function repoMap(cwd: string){ const { files } = await listFiles({ cwd, patterns: ["package.json", "pyproject.toml", "src/**", "tests/**", "app/**"] }); return files; }
