@@ -134,12 +134,36 @@ describe("createLocalProvider", () => {
       context: { max_cloud_tokens: 12000, include_git_diff: true, include_test_output: true, include_local_attempts: true }
     });
 
-    expect(() => createLocalProvider(config)).toThrow("refusing remote local provider URL");
+    expect(() => createLocalProvider(config)).toThrow("provider openai-compatible requires local.allowRemote: true");
+  });
+
+  it("rejects unsupported provider URL protocols", () => {
+    const config = AfusConfigSchema.parse({
+      local: { provider: "openai-compatible", model: "gpt-4o-mini", baseUrl: "ftp://api.example.com/v1", apiKey: "remote-key", allowRemote: true, temperature: 0.1 },
+      cloud: { provider: "anthropic", model: "claude-sonnet", mode: "manual_only" },
+      privacy: { require_confirmation: true, audit_cloud_calls: true, never_send: [] },
+      permissions: { read: { default: "allow" }, edit: { default: "ask" }, bash: { default: "ask", allow: [], deny: [] } },
+      context: { max_cloud_tokens: 12000, include_git_diff: true, include_test_output: true, include_local_attempts: true }
+    });
+
+    expect(() => createLocalProvider(config)).toThrow("local provider URL must use http or https");
+  });
+
+  it("refuses hosted API providers on loopback unless allowRemote explicitly documents the remote-service risk", () => {
+    const config = AfusConfigSchema.parse({
+      local: { provider: "anthropic", model: "claude-3-5-haiku-latest", baseUrl: "http://127.0.0.1:8787/v1", apiKey: "remote-key", temperature: 0.1 },
+      cloud: { provider: "anthropic", model: "claude-sonnet", mode: "manual_only" },
+      privacy: { require_confirmation: true, audit_cloud_calls: true, never_send: [] },
+      permissions: { read: { default: "allow" }, edit: { default: "ask" }, bash: { default: "ask", allow: [], deny: [] } },
+      context: { max_cloud_tokens: 12000, include_git_diff: true, include_test_output: true, include_local_attempts: true }
+    });
+
+    expect(() => createLocalProvider(config)).toThrow("provider anthropic requires local.allowRemote: true");
   });
 
   it("redacts query strings from remote provider errors", () => {
     const config = AfusConfigSchema.parse({
-      local: { provider: "openai-compatible", model: "gpt-4o-mini", baseUrl: "https://api.example.com/v1?key=secret-token", apiKey: "remote-key", temperature: 0.1 },
+      local: { provider: "llama.cpp", model: "gpt-4o-mini", baseUrl: "https://api.example.com/v1?key=secret-token", apiKey: "remote-key", temperature: 0.1 },
       cloud: { provider: "anthropic", model: "claude-sonnet", mode: "manual_only" },
       privacy: { require_confirmation: true, audit_cloud_calls: true, never_send: [] },
       permissions: { read: { default: "allow" }, edit: { default: "ask" }, bash: { default: "ask", allow: [], deny: [] } },

@@ -14,6 +14,7 @@ describe("OpenAICompatibleProvider", () => {
       expect(url).toBe("https://api.openai.test/v1/chat/completions");
       expect(init?.method).toBe("POST");
       expect(init?.headers).toEqual({ "content-type": "application/json", authorization: "Bearer sk-test" });
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
       expect(JSON.parse(String(init?.body))).toEqual({
         model: "gpt-4o-mini",
         messages: [{ role: "user", content: "say hi" }],
@@ -32,8 +33,9 @@ describe("OpenAICompatibleProvider", () => {
   });
 
   it("normalizes trailing slashes before appending OpenAI-compatible paths", async () => {
-    globalThis.fetch = vi.fn(async (url: string) => {
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
       expect(url).toBe("https://api.openai.test/v1/models");
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
       return { ok: true } as Response;
     }) as unknown as typeof fetch;
 
@@ -48,6 +50,7 @@ describe("AnthropicChatProvider", () => {
     globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
       expect(url).toBe("https://api.anthropic.com/v1/models");
       expect(init?.headers).toEqual({ "x-api-key": "anthropic-test", "anthropic-version": "2023-06-01" });
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
       return { ok: true } as Response;
     }) as unknown as typeof fetch;
 
@@ -86,6 +89,7 @@ describe("GeminiChatProvider", () => {
     globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
       expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite");
       expect(init?.headers).toEqual({ "x-goog-api-key": "gemini-test" });
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
       return { ok: true } as Response;
     }) as unknown as typeof fetch;
 

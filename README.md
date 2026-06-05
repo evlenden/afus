@@ -52,6 +52,14 @@ Supported provider values:
 
 Prefer `apiKeyFile` over `apiKey` so secrets are not stored in `.afus.yml`.
 
+## Adding another provider
+
+Provider metadata is centralized in `packages/providers/src/registry.ts`. To add a provider:
+
+1. Implement the `ChatProvider` contract from `packages/providers/src/types.ts`.
+2. Register one `ProviderSpec` with canonical id, aliases, default base URL, API-key env vars, remote opt-in behavior, and constructor.
+3. Add request-shape tests plus provider-factory tests. Remote providers must require `allowRemote: true` and must never put secrets in URLs or errors.
+
 Generated per-repo files:
 
 - `.afus.yml` — model, privacy, permission, and context config.
