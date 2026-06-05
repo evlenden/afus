@@ -47,6 +47,32 @@ describe("runHtmlDemoAcceptance", () => {
     expect(result.diagnostics).toContain("invalid target file");
   });
 
+  it("does not auto-approve edits to files outside the acceptance target", async () => {
+    const cwd = await makeCwd();
+    const provider: LocalProvider = {
+      async isReachable() {
+        return true;
+      },
+      async chat(messages) {
+        if (messages.some((message) => message.content.includes("user denied write_file"))) {
+          return JSON.stringify({ type: "final_answer", message: "denied" });
+        }
+        return JSON.stringify({ type: "write_file", args: { path: "other.html", lines: ["<h1>wrong target</h1>"] } });
+      }
+    };
+
+    const result = await runHtmlDemoAcceptance({
+      cwd,
+      task: "Create a playable tic tac toe game in index.html",
+      config: config(),
+      provider,
+      maxRepairAttempts: 0
+    });
+
+    expect(result.passed).toBe(false);
+    await expect(fs.readFile(path.join(cwd, "other.html"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("fails after repair attempts are exhausted", async () => {
     const cwd = await makeCwd();
     const provider: LocalProvider = {

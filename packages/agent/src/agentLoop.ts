@@ -18,6 +18,7 @@ export type AgentLoopOptions = {
   maxSteps?: number;
   approve?: (kind: PermissionKind, summary: string, config: AfusConfig) => Promise<boolean>;
   persistSession?: boolean;
+  session?: AfusSession;
 };
 
 export const systemPrompt = `You are Afus, a local-first coding agent.
@@ -52,7 +53,11 @@ function looksLikeMalformedAction(content: string) {
 }
 
 export async function startAgentLoop(task: string, config: AfusConfig, cwd = process.cwd(), options: AgentLoopOptions = {}) {
-  const session = createSession(task);
+  const session = options.session ?? createSession(task);
+  if (options.session) {
+    session.done = false;
+    session.messages.push({ role: "user", content: task });
+  }
   const provider = options.provider ?? createLocalProvider(config);
   const approve = options.approve ?? confirmPermission;
   const maxSteps = options.maxSteps ?? 12;
@@ -63,7 +68,9 @@ export async function startAgentLoop(task: string, config: AfusConfig, cwd = pro
   }
   let lastPacket: Awaited<ReturnType<typeof buildPacket>> | undefined;
 
-  while (!session.done && session.steps < maxSteps) {
+  let turnSteps = 0;
+  while (!session.done && turnSteps < maxSteps) {
+    turnSteps += 1;
     session.steps += 1;
     const content = await provider.chat(
       [

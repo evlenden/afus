@@ -10,6 +10,13 @@ function timeoutSignal(timeoutMs: number) {
   return { signal: controller.signal, clear: () => clearTimeout(timeout) };
 }
 
+function parseTimeoutMs(env: NodeJS.ProcessEnv, fallback = 30000) {
+  const raw = env.LLAMA_CPP_TIMEOUT_MS ?? env.LLAMA_SERVER_TIMEOUT_MS;
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 export class LlamaCppProvider {
   public baseUrl: string;
 
@@ -17,7 +24,8 @@ export class LlamaCppProvider {
     baseUrl = process.env.LLAMA_CPP_BASE_URL ?? process.env.LLAMA_SERVER_URL ?? "http://127.0.0.1:8081",
     public model: string,
     public apiKey = process.env.LLAMA_CPP_API_KEY ?? process.env.LLAMA_SERVER_API_KEY,
-    private timeoutMs = 30000
+    env: NodeJS.ProcessEnv = process.env,
+    public timeoutMs = parseTimeoutMs(env)
   ) {
     this.baseUrl = normalizeBaseUrl(baseUrl);
   }

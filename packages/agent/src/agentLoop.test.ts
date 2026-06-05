@@ -120,6 +120,30 @@ describe("startAgentLoop", () => {
     expect(JSON.stringify(result.session.messages)).toContain("invalid JSON action");
   });
 
+  it("continues an existing terminal session across multiple asks", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-session-"));
+    const seenPrompts: string[] = [];
+    const provider = {
+      async isReachable() {
+        return true;
+      },
+      async chat(messages: Array<{ role: string; content: string }>) {
+        seenPrompts.push(messages.map((message) => `${message.role}:${message.content}`).join("\n"));
+        if (seenPrompts.length === 1) return JSON.stringify({ type: "final_answer", message: "Created light mode." });
+        return JSON.stringify({ type: "final_answer", message: "Updated to dark mode." });
+      }
+    };
+
+    const first = await startAgentLoop("Create index.html in light mode", config, cwd, { provider });
+    const second = await startAgentLoop("Now change it to dark mode", config, cwd, { provider, session: first.session });
+
+    expect(second.session.id).toBe(first.session.id);
+    expect(second.message).toBe("Updated to dark mode.");
+    expect(seenPrompts[1]).toContain("Create index.html in light mode");
+    expect(seenPrompts[1]).toContain("Created light mode.");
+    expect(seenPrompts[1]).toContain("Now change it to dark mode");
+  });
+
   it("ignores model-supplied cwd overrides when dispatching tools", async () => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-safe-"));
     await fs.writeFile(path.join(cwd, "etc-hostname"), "repo file\n");

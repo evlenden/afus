@@ -78,6 +78,26 @@ async function readAndValidate(cwd: string, file: string, message: string): Prom
   return { passed: validation.passed, file, message, diagnostics: validation.diagnostics };
 }
 
+function editTouchesOnlyTarget(summary: string, file: string) {
+  const writeFileMatch = summary.match(/^write_file\s+(\{[\s\S]*\})$/);
+  if (writeFileMatch) {
+    try {
+      const args = JSON.parse(writeFileMatch[1]);
+      return args?.path === file;
+    } catch {
+      return false;
+    }
+  }
+
+  const filesSection = summary.match(/Files:\n([\s\S]*?)(?:\n\n|$)/);
+  if (!filesSection) return false;
+  const files = filesSection[1]
+    .split("\n")
+    .map((line) => line.replace(/^-\s*/, "").trim())
+    .filter(Boolean);
+  return files.length > 0 && files.every((changedFile) => changedFile === file);
+}
+
 export async function runHtmlDemoAcceptance(options: HtmlDemoAcceptanceOptions): Promise<HtmlDemoAcceptanceResult> {
   const file = options.file ?? "index.html";
   const maxRepairAttempts = options.maxRepairAttempts ?? 1;
@@ -87,7 +107,7 @@ export async function runHtmlDemoAcceptance(options: HtmlDemoAcceptanceOptions):
   for (let attempt = 0; attempt <= maxRepairAttempts; attempt += 1) {
     const agentResult = await startAgentLoop(task, options.config, options.cwd, {
       provider: options.provider,
-      approve: async (kind) => kind === "read" || kind === "edit",
+      approve: async (kind, summary) => kind === "read" || (kind === "edit" && editTouchesOnlyTarget(summary, file)),
       persistSession: options.persistSession ?? false
     });
 

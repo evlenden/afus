@@ -57,6 +57,12 @@ describe("LlamaCppProvider", () => {
     await expect(provider.isReachable()).resolves.toBe(true);
   });
 
+  it("uses LLAMA_CPP_TIMEOUT_MS for slow underpowered local servers", () => {
+    const provider = new LlamaCppProvider("http://llama.local:8080", "qwen-coder.gguf", undefined, { LLAMA_CPP_TIMEOUT_MS: "90000" });
+
+    expect(provider.timeoutMs).toBe(90000);
+  });
+
   it("sends bearer auth when llama-server is protected by an API key", async () => {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       expect(init?.headers).toEqual({ "content-type": "application/json", authorization: "Bearer local-secret" });
