@@ -1,12 +1,13 @@
 import { startAgentLoop } from "@afus/agent";
-import { loadConfig } from "@afus/privacy";
 import pc from "picocolors";
 import prompts from "prompts";
+import { ensureProjectConfig } from "./projectConfig.js";
 
 export async function runCommand(taskArg?: string) {
   const task = taskArg || (await prompts({ type: "text", name: "task", message: ">" })).task;
   if (!task) return;
-  const config = loadConfig();
+  const { config, created } = ensureProjectConfig();
+  if (created) console.log(pc.green("Created .afus.yml and .afusignore for this project."));
   console.log(pc.bold("Afus v0.1"));
   console.log(`Model: ${config.local.model} via ${config.local.provider}`);
   console.log("Mode: local-first");

@@ -2,13 +2,14 @@ import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { once } from "node:events";
 import { startAgentLoop, type AfusSession } from "@afus/agent";
-import { loadConfig } from "@afus/privacy";
 import { renderAssistantMessage, renderChatIntro, renderError, renderHelp, renderPromptLabel, renderThinking, renderUserTurn } from "./chatUi.js";
+import { ensureProjectConfig } from "./projectConfig.js";
 
 export async function chatCommand(initialTask?: string) {
-  const config = loadConfig();
+  const { config, created } = ensureProjectConfig();
   let session: AfusSession | undefined;
 
+  if (created) console.log("Created .afus.yml and .afusignore for this project.\n");
   console.log(renderChatIntro({ model: config.local.model, provider: config.local.provider, cwd: process.cwd() }));
 
   async function runAsk(task: string, options: { echoUser: boolean; abortOnError: boolean }) {
