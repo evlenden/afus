@@ -3,27 +3,40 @@ import { stdin as input, stdout as output } from "node:process";
 import { once } from "node:events";
 import { startAgentLoop, type AfusSession } from "@afus/agent";
 import { loadConfig } from "@afus/privacy";
-import pc from "picocolors";
+import { renderAssistantMessage, renderChatIntro, renderError, renderHelp, renderPromptLabel, renderThinking, renderUserTurn } from "./chatUi.js";
 
 export async function chatCommand(initialTask?: string) {
   const config = loadConfig();
   let session: AfusSession | undefined;
 
-  console.log(pc.bold("Afus v0.1"));
-  console.log(`Model: ${config.local.model} via ${config.local.provider}`);
-  console.log("Mode: local-first interactive session");
-  console.log(pc.dim("Type /exit or /quit to leave. Each ask keeps the same Afus session context."));
+  console.log(renderChatIntro({ model: config.local.model, provider: config.local.provider, cwd: process.cwd() }));
 
-  async function runAsk(task: string) {
+  async function runAsk(task: string, options: { echoUser: boolean; abortOnError: boolean }) {
     const trimmed = task.trim();
-    if (!trimmed) return;
-    const result = await startAgentLoop(trimmed, config, process.cwd(), { session });
-    session = result.session;
-    console.log(`\n${pc.green("Afus:")} ${result.message}`);
-    console.log(pc.dim(`Session: ${session.id}`));
+    if (!trimmed) return true;
+    if (options.echoUser) console.log(renderUserTurn(trimmed));
+    const startedAt = Date.now();
+    console.log(renderThinking(trimmed));
+    try {
+      const beforeSteps = session?.steps ?? 0;
+      const result = await startAgentLoop(trimmed, config, process.cwd(), { session });
+      session = result.session;
+      const turnSteps = session.steps - beforeSteps;
+      console.log(`\n${renderAssistantMessage({ message: result.message, sessionId: session.id, elapsedMs: Date.now() - startedAt, steps: turnSteps })}`);
+      return true;
+    } catch (error) {
+      console.error(`\n${renderError(error)}`);
+      process.exitCode = 1;
+      return !options.abortOnError;
+    }
   }
 
-  if (initialTask) await runAsk(initialTask);
+  const interactive = Boolean(input.isTTY);
+
+  if (initialTask) {
+    const ok = await runAsk(initialTask, { echoUser: true, abortOnError: !interactive });
+    if (!ok) return;
+  }
 
   if (!input.isTTY) {
     input.resume();
@@ -34,7 +47,13 @@ export async function chatCommand(initialTask?: string) {
       const trimmed = line.trim();
       if (!trimmed) continue;
       if (trimmed === "/exit" || trimmed === "/quit") break;
-      await runAsk(trimmed);
+      if (trimmed === "/help") {
+        console.log(renderUserTurn(trimmed));
+        console.log(renderHelp());
+        continue;
+      }
+      const ok = await runAsk(trimmed, { echoUser: true, abortOnError: true });
+      if (!ok) break;
     }
     return;
   }
@@ -42,14 +61,14 @@ export async function chatCommand(initialTask?: string) {
   const rl = readline.createInterface({ input, output });
   try {
     while (true) {
-      const answer = await rl.question(`\n${pc.cyan("afus>")} `);
+      const answer = await rl.question(`\n${renderPromptLabel()}`);
       const trimmed = answer.trim();
       if (trimmed === "/exit" || trimmed === "/quit") break;
       if (trimmed === "/help") {
-        console.log("Commands: /help, /exit, /quit. Otherwise type a coding ask and Afus keeps this session context.");
+        console.log(renderHelp());
         continue;
       }
-      await runAsk(trimmed);
+      await runAsk(trimmed, { echoUser: false, abortOnError: false });
     }
   } finally {
     rl.close();
