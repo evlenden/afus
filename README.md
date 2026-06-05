@@ -5,6 +5,7 @@ Afus ("hand" in Kabyle/Amazigh) is a local-first CLI coding agent with privacy-r
 ## MVP goals
 
 - Local model via llama.cpp by default, tuned for underpowered VPS deployments.
+- Optional hosted API providers for flexible testing: OpenAI-compatible APIs, OpenAI, Anthropic, and Gemini.
 - Repo inspection, search, diffs, safe patching, and approved command execution.
 - No silent cloud fallback.
 - Minimal cloud packets reviewed by the user before sending.
@@ -25,6 +26,31 @@ afus init
 afus doctor
 afus run "fix the failing auth test"
 ```
+
+## Hosted API provider testing
+
+Afus can use a hosted API as the `local` provider for testing or when the current machine is too slow. Because repo/task context leaves the machine, remote endpoints require an explicit opt-in:
+
+```yaml
+local:
+  provider: openai-compatible
+  baseUrl: https://openrouter.ai/api/v1
+  model: qwen/qwen-2.5-coder-7b-instruct
+  apiKeyFile: /root/.openrouter-key
+  allowRemote: true
+  temperature: 0.1
+  maxTokens: 1024
+```
+
+Supported provider values:
+
+- `llama.cpp`, `llamacpp`, `llama-cpp` — local OpenAI-compatible llama-server.
+- `ollama` — local Ollama.
+- `openai-compatible` / `openai` — OpenAI-style `/chat/completions` APIs such as OpenAI, OpenRouter, Together, Fireworks, and similar providers.
+- `anthropic` / `claude` — Anthropic Messages API, e.g. small Haiku models.
+- `gemini` / `google` / `google-gemini` — Google Gemini `generateContent`, e.g. Gemini Flash/Flash Lite.
+
+Prefer `apiKeyFile` over `apiKey` so secrets are not stored in `.afus.yml`.
 
 Generated per-repo files:
 
