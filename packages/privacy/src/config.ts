@@ -4,7 +4,7 @@ import YAML from "yaml";
 import { z } from "zod";
 
 export const AfusConfigSchema = z.object({
-  local: z.object({ provider: z.string().default("ollama"), model: z.string(), temperature: z.number().default(0.1) }),
+  local: z.object({ provider: z.string().default("llama.cpp"), model: z.string(), baseUrl: z.string().url().optional(), apiKey: z.string().optional(), allowRemote: z.boolean().default(false), temperature: z.number().default(0.1) }),
   cloud: z.object({ provider: z.string().default("anthropic"), model: z.string(), mode: z.literal("manual_only").default("manual_only") }),
   privacy: z.object({ require_confirmation: z.boolean().default(true), audit_cloud_calls: z.boolean().default(true), never_send: z.array(z.string()).default([]) }),
   permissions: z.object({
@@ -17,8 +17,11 @@ export const AfusConfigSchema = z.object({
 export type AfusConfig = z.infer<typeof AfusConfigSchema>;
 
 export const DEFAULT_CONFIG = `local:
-  provider: ollama
-  model: qwen2.5-coder:7b
+  provider: llama.cpp
+  # Start llama-server on this URL, e.g.:
+  # llama-server -m /opt/models/qwen2.5-coder-3b/Qwen2.5-Coder-3B-Instruct-Q5_K_M.gguf -c 4096 --host 127.0.0.1 --port 8081
+  baseUrl: http://127.0.0.1:8081
+  model: Qwen2.5-Coder-3B-Instruct-Q5_K_M.gguf
   temperature: 0.1
 cloud:
   provider: anthropic

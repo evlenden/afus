@@ -1,6 +1,7 @@
 import { buildContext } from "@afus/context";
 import { AnthropicProvider } from "@afus/providers";
 import { buildPacket, formatPacketPreview, type AfusConfig } from "@afus/privacy";
+import { createLocalProvider, localProviderUnavailableMessage } from "./providerFactory.js";
 import { createSession, saveSession, type AfusSession } from "@afus/storage";
 import { availableTools, previewPatch, toolRegistry, type ToolName } from "@afus/tools";
 import { parseModelAction } from "./action.js";
@@ -24,6 +25,8 @@ You solve coding tasks by using tools.
 Do not guess file contents.
 Read files before editing them.
 Prefer apply_patch over write_file.
+For new single-file demos, write_file is acceptable when a unified diff would be fragile.
+When using write_file for multiline HTML/JS, prefer args.lines as a string array instead of one escaped content string.
 After editing, run the relevant tests.
 If stuck, call build_packet. Only call ask_cloud after the user has approved the packet preview.
 Return only valid JSON actions with shape {"type":"tool_call","tool":"read_file","args":{"path":"..."},"reason":"..."} or {"type":"final_answer","message":"..."}.`;
@@ -35,6 +38,7 @@ const toolPermission: Record<string, PermissionKind> = {
   git_diff: "read",
   build_packet: "read",
   apply_patch: "edit",
+  write_file: "edit",
   run_command: "bash",
   ask_cloud: "cloud"
 };
@@ -43,15 +47,19 @@ async function persistIfNeeded(cwd: string, session: AfusSession, options: Agent
   if (options.persistSession ?? true) await saveSession(cwd, session);
 }
 
+function looksLikeMalformedAction(content: string) {
+  return /\b(tool_call|final_answer|request_escalation|read_file|list_files|search_text|git_diff|apply_patch|run_command|write_file|ask_cloud|build_packet)\b|"(?:type|tool|args)"\s*:/.test(content);
+}
+
 export async function startAgentLoop(task: string, config: AfusConfig, cwd = process.cwd(), options: AgentLoopOptions = {}) {
   const session = createSession(task);
-  const provider = options.provider ?? new (await import("@afus/providers")).OllamaProvider(undefined, config.local.model);
+  const provider = options.provider ?? createLocalProvider(config);
   const approve = options.approve ?? confirmPermission;
   const maxSteps = options.maxSteps ?? 12;
   const reachable = await provider.isReachable();
   if (!reachable) {
     await persistIfNeeded(cwd, session, options);
-    return { session, message: "Ollama is not reachable. Run afus doctor for setup details." };
+    return { session, message: localProviderUnavailableMessage(config) };
   }
   let lastPacket: Awaited<ReturnType<typeof buildPacket>> | undefined;
 
@@ -71,6 +79,13 @@ export async function startAgentLoop(task: string, config: AfusConfig, cwd = pro
     try {
       action = parseModelAction(content);
     } catch (error: any) {
+      const hasToolObservation = session.messages.some((message) => message.content.startsWith("Observation from "));
+      if (hasToolObservation && content.trim() && !looksLikeMalformedAction(content)) {
+        session.done = true;
+        session.messages.push({ role: "assistant", content: content.trim() });
+        await persistIfNeeded(cwd, session, options);
+        return { session, message: content.trim() };
+      }
       session.messages.push({ role: "user", content: `Observation: invalid JSON action: ${error.message}` });
       await persistIfNeeded(cwd, session, options);
       continue;

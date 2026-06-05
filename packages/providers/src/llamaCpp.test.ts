@@ -1,0 +1,86 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { LlamaCppProvider } from "./llamaCpp.js";
+
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  globalThis.fetch = originalFetch;
+});
+
+describe("LlamaCppProvider", () => {
+  it("checks llama-server reachability through the OpenAI-compatible models endpoint", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      expect(url).toBe("http://127.0.0.1:8081/v1/models");
+      return { ok: true } as Response;
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const provider = new LlamaCppProvider(undefined, "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf");
+
+    await expect(provider.isReachable()).resolves.toBe(true);
+  });
+
+  it("returns assistant content from llama-server chat completions", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe("http://llama.local:8080/v1/chat/completions");
+      expect(init?.method).toBe("POST");
+      expect(init?.headers).toEqual({ "content-type": "application/json" });
+      expect(JSON.parse(String(init?.body))).toEqual({
+        model: "qwen-coder.gguf",
+        messages: [{ role: "user", content: "say hi" }],
+        stream: false,
+        temperature: 0.2,
+        response_format: { type: "json_object" }
+      });
+      return {
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: "hi" } }] })
+      } as Response;
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const provider = new LlamaCppProvider("http://llama.local:8080", "qwen-coder.gguf");
+
+    await expect(provider.chat([{ role: "user", content: "say hi" }], 0.2)).resolves.toBe("hi");
+  });
+
+  it("normalizes a trailing slash on the llama-server base URL", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      expect(url).toBe("http://llama.local:8080/v1/models");
+      return { ok: true } as Response;
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const provider = new LlamaCppProvider("http://llama.local:8080/", "qwen-coder.gguf");
+
+    await expect(provider.isReachable()).resolves.toBe(true);
+  });
+
+  it("sends bearer auth when llama-server is protected by an API key", async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(init?.headers).toEqual({ "content-type": "application/json", authorization: "Bearer local-secret" });
+      return {
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: "authorized" } }] })
+      } as Response;
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const provider = new LlamaCppProvider("http://llama.local:8080", "qwen-coder.gguf", "local-secret");
+
+    await expect(provider.chat([{ role: "user", content: "say hi" }], 0.2)).resolves.toBe("authorized");
+  });
+
+  it("uses abort signals so stalled llama-server requests do not hang indefinitely", async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      return { ok: true, json: async () => ({ choices: [{ message: { content: "ok" } }] }) } as Response;
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const provider = new LlamaCppProvider("http://llama.local:8080", "qwen-coder.gguf");
+
+    await expect(provider.chat([{ role: "user", content: "say hi" }])).resolves.toBe("ok");
+  });
+});

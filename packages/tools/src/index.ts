@@ -4,5 +4,6 @@ export * from "./searchText.js";
 export * from "./gitDiff.js";
 export * from "./applyPatch.js";
 export * from "./runCommand.js";
+export * from "./writeFile.js";
 export * from "./toolRegistry.js";
 export * from "./pathSafety.js";

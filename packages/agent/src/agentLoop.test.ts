@@ -44,6 +44,82 @@ describe("startAgentLoop", () => {
     expect(calls[1]).toContain("hello from repo");
   });
 
+  it("accepts a plain-language final response after the model has used tools", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-plain-final-"));
+    await fs.writeFile(path.join(cwd, "README.md"), "Afus is a local-first coding agent.\n");
+    let calls = 0;
+    const provider = {
+      async isReachable() {
+        return true;
+      },
+      async chat() {
+        calls += 1;
+        if (calls === 1) return JSON.stringify({ type: "tool_call", tool: "read_file", args: { path: "README.md" } });
+        return "Afus is a local-first coding agent.";
+      }
+    };
+
+    const result = await startAgentLoop("summarize README", config, cwd, { provider });
+
+    expect(result.message).toBe("Afus is a local-first coding agent.");
+    expect(result.session.done).toBe(true);
+  });
+
+  it("dispatches write_file tool calls with edit approval", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-write-file-"));
+    const approvals: Array<{ kind: string; summary: string }> = [];
+    let calls = 0;
+    const provider = {
+      async isReachable() {
+        return true;
+      },
+      async chat() {
+        calls += 1;
+        if (calls === 1) {
+          return JSON.stringify({
+            type: "tool_call",
+            tool: "write_file",
+            args: { path: "index.html", content: "<h1>Tic Tac Toe</h1>\n" }
+          });
+        }
+        return JSON.stringify({ type: "final_answer", message: "created index.html" });
+      }
+    };
+
+    const result = await startAgentLoop("create tic tac toe", config, cwd, {
+      provider,
+      approve: async (kind, summary) => {
+        approvals.push({ kind, summary });
+        return true;
+      }
+    });
+
+    expect(result.message).toBe("created index.html");
+    expect(approvals).toEqual([{ kind: "edit", summary: 'write_file {"path":"index.html","content":"<h1>Tic Tac Toe</h1>\\n"}' }]);
+    await expect(fs.readFile(path.join(cwd, "index.html"), "utf8")).resolves.toBe("<h1>Tic Tac Toe</h1>\n");
+  });
+
+  it("does not accept an action-like malformed response as a plain final answer", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-malformed-action-"));
+    await fs.writeFile(path.join(cwd, "README.md"), "Afus is a local-first coding agent.\n");
+    let calls = 0;
+    const provider = {
+      async isReachable() {
+        return true;
+      },
+      async chat() {
+        calls += 1;
+        if (calls === 1) return JSON.stringify({ type: "tool_call", tool: "read_file", args: { path: "README.md" } });
+        return "type: tool_call tool: write_file args: { path: index.html }";
+      }
+    };
+
+    const result = await startAgentLoop("summarize README", config, cwd, { provider, maxSteps: 2 });
+
+    expect(result.message).toContain("Local agent stopped or got stuck");
+    expect(JSON.stringify(result.session.messages)).toContain("invalid JSON action");
+  });
+
   it("ignores model-supplied cwd overrides when dispatching tools", async () => {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-safe-"));
     await fs.writeFile(path.join(cwd, "etc-hostname"), "repo file\n");
