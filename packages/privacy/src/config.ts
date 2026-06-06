@@ -16,6 +16,7 @@ export const AfusConfigSchema = z.object({
   }),
   cloud: z.object({ provider: z.string().default("anthropic"), model: z.string(), mode: z.literal("manual_only").default("manual_only") }),
   privacy: z.object({ require_confirmation: z.boolean().default(true), audit_cloud_calls: z.boolean().default(true), never_send: z.array(z.string()).default([]) }),
+  security: z.object({ untrusted_mode: z.boolean().default(false) }).default({ untrusted_mode: false }),
   permissions: z.object({
     read: z.object({ default: z.enum(["allow", "ask", "deny"]).default("allow") }),
     edit: z.object({ default: z.enum(["allow", "ask", "deny"]).default("ask") }),
@@ -24,6 +25,19 @@ export const AfusConfigSchema = z.object({
   context: z.object({ max_cloud_tokens: z.number().default(12000), include_git_diff: z.boolean().default(true), include_test_output: z.boolean().default(true), include_local_attempts: z.boolean().default(true) })
 });
 export type AfusConfig = z.infer<typeof AfusConfigSchema>;
+
+export function applyUntrustedMode(config: AfusConfig): AfusConfig {
+  if (!config.security.untrusted_mode) return config;
+  return {
+    ...config,
+    local: { ...config.local, allowRemote: false },
+    permissions: {
+      read: { ...config.permissions.read, default: "ask" },
+      edit: { ...config.permissions.edit, default: "ask" },
+      bash: { ...config.permissions.bash, default: "deny", allow: [], deny: Array.from(new Set([...config.permissions.bash.deny, "*"])) }
+    }
+  };
+}
 
 export const DEFAULT_CONFIG = `local:
   # Local-first default. For hosted API testing, set provider to one of:
@@ -52,6 +66,10 @@ privacy:
     - "*.key"
     - "prisma/*.db"
     - "data/**"
+security:
+  # Set true when opening an unfamiliar repository. This forces read approvals,
+  # keeps edits approval-gated, denies shell by default, and keeps local providers loopback-only.
+  untrusted_mode: false
 permissions:
   read:
     default: allow
@@ -94,5 +112,5 @@ dist/**
 export function loadConfig(cwd = process.cwd()): AfusConfig {
   const file = path.join(cwd, ".afus.yml");
   if (!fs.existsSync(file)) throw new Error(`Missing .afus.yml. Run afus init in ${cwd}.`);
-  return AfusConfigSchema.parse(YAML.parse(fs.readFileSync(file, "utf8")));
+  return applyUntrustedMode(AfusConfigSchema.parse(YAML.parse(fs.readFileSync(file, "utf8"))));
 }

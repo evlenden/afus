@@ -113,6 +113,16 @@ export async function startAgentLoop(task: string, config: AfusConfig, cwd = pro
       continue;
     }
     if (action.tool === "build_packet") {
+      if (config.permissions.read.default !== "allow") {
+        const safeArgs = { ...action.args };
+        delete (safeArgs as Record<string, unknown>).cwd;
+        const allowed = await approve("read", `build_packet ${JSON.stringify(safeArgs)}`, config);
+        if (!allowed) {
+          session.messages.push({ role: "user", content: "Observation: user denied build_packet" });
+          await persistIfNeeded(cwd, session, options);
+          continue;
+        }
+      }
       const files = await buildContext(cwd, Array.isArray(action.args.files) ? action.args.files.map(String) : []);
       lastPacket = await buildPacket({ cwd, config, task, files, localAttempts: session.localAttempts });
       session.messages.push({ role: "user", content: `Observation from build_packet:\n${formatPacketPreview(lastPacket)}` });
@@ -195,6 +205,16 @@ export async function startAgentLoop(task: string, config: AfusConfig, cwd = pro
     if (isStuck(session)) break;
   }
 
+  if (config.permissions.read.default !== "allow") {
+    const allowed = await approve("read", "build_packet fallback after local agent stopped", config);
+    if (!allowed) {
+      await persistIfNeeded(cwd, session, options);
+      return {
+        session,
+        message: "Local agent stopped or got stuck.\n\nPacket build requires read approval and was denied. Run afus packet to review/edit the packet manually before any cloud escalation."
+      };
+    }
+  }
   const files = await buildContext(cwd);
   const packet = await buildPacket({ cwd, config, task, files, localAttempts: session.localAttempts });
   await persistIfNeeded(cwd, session, options);

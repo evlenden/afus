@@ -265,4 +265,53 @@ describe("startAgentLoop", () => {
     expect(audit.provider).toBe("anthropic");
     expect(audit.packet_hash).toMatch(/^[a-f0-9]{64}$/);
   });
+
+  it("requires read approval before build_packet can read repository context", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-build-packet-approval-"));
+    await fs.writeFile(path.join(cwd, "README.md"), "secret-ish repo context\n");
+    let calls = 0;
+    const provider = {
+      async isReachable() {
+        return true;
+      },
+      async chat() {
+        calls += 1;
+        if (calls === 1) return JSON.stringify({ type: "tool_call", tool: "build_packet", args: { files: ["README.md"] } });
+        return JSON.stringify({ type: "final_answer", message: "denied" });
+      }
+    };
+    const deniedConfig = { ...config, permissions: { ...config.permissions, read: { default: "ask" as const } } };
+
+    const result = await startAgentLoop("build packet", deniedConfig, cwd, {
+      provider,
+      approve: async (kind) => kind !== "read"
+    });
+
+    expect(result.message).toBe("denied");
+    expect(result.session.messages.some((message) => message.content.includes("user denied build_packet"))).toBe(true);
+  });
+
+  it("requires read approval before fallback packet construction after the local loop gets stuck", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-fallback-approval-"));
+    await fs.writeFile(path.join(cwd, "README.md"), "repo context\n");
+    const provider = {
+      async isReachable() {
+        return true;
+      },
+      async chat() {
+        return JSON.stringify({ type: "final_answer", message: "not reached" });
+      }
+    };
+    const deniedConfig = { ...config, permissions: { ...config.permissions, read: { default: "ask" as const } } };
+
+    const result = await startAgentLoop("stuck task", deniedConfig, cwd, {
+      provider,
+      maxSteps: 0,
+      approve: async (kind) => kind !== "read"
+    });
+
+    expect(result.message).toContain("Local agent stopped or got stuck");
+    expect(result.message).toContain("Packet build requires read approval");
+    expect(result.message).not.toContain("Included files");
+  });
 });

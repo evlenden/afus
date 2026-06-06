@@ -54,7 +54,7 @@ Prefer `apiKeyFile` over `apiKey` so secrets are not stored in `.afus.yml`.
 
 ## Adding another provider
 
-Provider metadata is centralized in `packages/providers/src/registry.ts`. To add a provider:
+Provider metadata is centralized in `packages/providers/src/registry.ts`; see `docs/provider-extension.md` and `packages/providers/templates/mockProvider.ts` for the contributor guide and mock template. To add a provider:
 
 1. Implement the `ChatProvider` contract from `packages/providers/src/types.ts`.
 2. Register one `ProviderSpec` with canonical id, aliases, default base URL, API-key env vars, remote opt-in behavior, and constructor.
@@ -73,3 +73,5 @@ Security notes:
 - Filesystem reads/search/list/packet snippets refuse symlink escapes outside the repository boundary.
 - `afus packet --from` is routed through the same bash permission checks as agent-triggered commands.
 - Command execution caps captured output and marks timeout results.
+- Enable `security.untrusted_mode: true` for unfamiliar repositories; see `docs/threat-model.md`.
+- HTML demo acceptance includes deterministic Tic Tac Toe artifact validation for cell indexes, click handlers, win/draw logic, reset controls, and script syntax.
