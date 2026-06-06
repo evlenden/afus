@@ -3,6 +3,7 @@ import type { AfusConfig } from "@afus/privacy";
 import { resolveInsideCwd } from "@afus/tools";
 import { startAgentLoop, type LocalProvider } from "./agentLoop.js";
 import { validateHtmlDemoArtifact } from "./htmlValidation.js";
+import { validateHtmlDemoInBrowser } from "./browserValidation.js";
 
 export type HtmlDemoAcceptanceOptions = {
   cwd: string;
@@ -36,7 +37,9 @@ async function readAndValidate(cwd: string, file: string, message: string): Prom
     return { passed: false, file, message, diagnostics: `missing ${file}: ${error.message}` };
   }
 
-  const validation = validateHtmlDemoArtifact(html, { kind: "tic-tac-toe" });
+  const staticValidation = validateHtmlDemoArtifact(html, { kind: "tic-tac-toe" });
+  const browserValidation = staticValidation.passed ? validateHtmlDemoInBrowser(html, { kind: "tic-tac-toe" }) : undefined;
+  const validation = browserValidation ?? staticValidation;
   return { passed: validation.passed, file, message, diagnostics: validation.diagnostics };
 }
 

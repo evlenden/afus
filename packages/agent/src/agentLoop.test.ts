@@ -314,4 +314,31 @@ describe("startAgentLoop", () => {
     expect(result.message).toContain("Packet build requires read approval");
     expect(result.message).not.toContain("Included files");
   });
+
+  it("records a bounded cloud timeout observation instead of hanging after approval", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-cloud-timeout-"));
+    await fs.writeFile(path.join(cwd, "README.md"), "safe context\n");
+    let calls = 0;
+    const provider = {
+      async isReachable() {
+        return true;
+      },
+      async chat() {
+        calls += 1;
+        if (calls === 1) return JSON.stringify({ type: "tool_call", tool: "build_packet", args: { files: ["README.md"] } });
+        if (calls === 2) return JSON.stringify({ type: "tool_call", tool: "ask_cloud", args: {} });
+        return JSON.stringify({ type: "final_answer", message: "cloud timed out safely" });
+      }
+    };
+
+    const result = await startAgentLoop("ask cloud", config, cwd, {
+      provider,
+      cloudTimeoutMs: 10,
+      approve: async () => true,
+      cloudAsk: async () => new Promise<string>((resolve) => setTimeout(() => resolve("late answer"), 100))
+    });
+
+    expect(result.message).toBe("cloud timed out safely");
+    expect(JSON.stringify(result.session.messages)).toContain("cloud escalation timed out after 10ms");
+  });
 });

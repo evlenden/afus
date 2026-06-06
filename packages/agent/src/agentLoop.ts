@@ -20,6 +20,7 @@ export type AgentLoopOptions = {
   persistSession?: boolean;
   session?: AfusSession;
   cloudAsk?: (packet: Awaited<ReturnType<typeof buildPacket>>) => Promise<string>;
+  cloudTimeoutMs?: number;
 };
 
 export const systemPrompt = `You are Afus, a local-first coding agent.
@@ -51,6 +52,21 @@ async function persistIfNeeded(cwd: string, session: AfusSession, options: Agent
 
 function looksLikeMalformedAction(content: string) {
   return /\b(tool_call|final_answer|request_escalation|read_file|list_files|search_text|git_diff|apply_patch|run_command|write_file|ask_cloud|build_packet)\b|"(?:type|tool|args)"\s*:/.test(content);
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+        timer.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function startAgentLoop(task: string, config: AfusConfig, cwd = process.cwd(), options: AgentLoopOptions = {}) {
@@ -156,8 +172,12 @@ export async function startAgentLoop(task: string, config: AfusConfig, cwd = pro
         session.messages.push({ role: "user", content: packetHash ? `Observation: user denied cloud escalation; audit metadata saved with packet hash ${packetHash}` : "Observation: user denied cloud escalation" });
         continue;
       }
-      const answer = await (options.cloudAsk ?? ((packet) => new AnthropicProvider(config.cloud.model).ask(packet)))(lastPacket);
-      session.messages.push({ role: "user", content: `Observation from ask_cloud: ${answer}` });
+      try {
+        const answer = await withTimeout((options.cloudAsk ?? ((packet) => new AnthropicProvider(config.cloud.model).ask(packet)))(lastPacket), options.cloudTimeoutMs ?? 120000, "cloud escalation");
+        session.messages.push({ role: "user", content: `Observation from ask_cloud: ${answer}` });
+      } catch (error: any) {
+        session.messages.push({ role: "user", content: `Observation from ask_cloud: ${error.message}` });
+      }
       await persistIfNeeded(cwd, session, options);
       continue;
     }

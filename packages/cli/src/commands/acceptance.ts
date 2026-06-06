@@ -1,4 +1,4 @@
-import { runHtmlDemoAcceptance } from "@afus/agent";
+import { runAcceptanceSuite, runHtmlDemoAcceptance } from "@afus/agent";
 import { loadConfig } from "@afus/privacy";
 import { resolveInsideCwd } from "@afus/tools";
 import path from "node:path";
@@ -27,7 +27,19 @@ export function validateHtmlTarget(cwd: string, file: string) {
   return normalized;
 }
 
-export async function acceptanceCommand(kind?: string, options: { file?: string; repairs?: string } = {}) {
+export async function acceptanceCommand(kind?: string, options: { file?: string; repairs?: string; workspace?: string } = {}) {
+  if (kind === "suite") {
+    const workspace = path.resolve(options.workspace ?? ".afus/acceptance");
+    const config = loadConfig();
+    console.log(pc.bold("Afus acceptance suite"));
+    console.log(`Workspace: ${workspace}`);
+    const result = await runAcceptanceSuite({ workspace, config });
+    for (const scenario of result.scenarios) console.log(`${scenario.passed ? pc.green("PASS") : pc.red("FAIL")} ${scenario.name}: ${scenario.message}`);
+    console.log(result.summary);
+    if (!result.passed) process.exitCode = 1;
+    return;
+  }
+
   if (kind !== "html-demo") {
     console.log("Usage: afus acceptance html-demo [--file index.html] [--repairs 1]");
     return;

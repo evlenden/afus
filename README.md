@@ -25,6 +25,8 @@ llama-server -m /opt/models/qwen2.5-coder-3b/Qwen2.5-Coder-3B-Instruct-Q5_K_M.gg
 afus init
 afus doctor
 afus run "fix the failing auth test"
+# Optional product smoke:
+afus acceptance suite
 ```
 
 ## Hosted API provider testing
@@ -75,3 +77,5 @@ Security notes:
 - Command execution caps captured output and marks timeout results.
 - Enable `security.untrusted_mode: true` for unfamiliar repositories; see `docs/threat-model.md`.
 - HTML demo acceptance includes deterministic Tic Tac Toe artifact validation for cell indexes, click handlers, win/draw logic, reset controls, and script syntax.
+- `afus acceptance suite` runs read-only, HTML-demo, bug-fix, and untrusted-mode fixture scenarios.
+- See `docs/architecture.md`, `docs/release.md`, `docs/comparison.md`, `docs/limitations.md`, and `docs/github-issues.md` for OSS launch context.
