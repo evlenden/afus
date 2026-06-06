@@ -9,8 +9,12 @@ function line(ok: boolean, label: string, detail = "") {
   console.log(`${ok ? pc.green("✓") : pc.red("✗")} ${label}${detail ? ` ${pc.dim(detail)}` : ""}`);
 }
 
+export function isNodeVersionOk(version: string): boolean {
+  return Number(version.split(".")[0]) >= 22;
+}
+
 export async function doctorCommand() {
-  const nodeOk = Number(process.versions.node.split(".")[0]) >= 20;
+  const nodeOk = isNodeVersionOk(process.versions.node);
   line(nodeOk, `Node ${process.version}`);
   line(spawnSync("git", ["rev-parse", "--is-inside-work-tree"], { stdio: "ignore" }).status === 0, "Git repo detected");
   let cfg: any;

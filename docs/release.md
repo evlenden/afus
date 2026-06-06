@@ -40,3 +40,10 @@ Publish leaf packages before dependents:
 ## Install smoke
 
 The release gate must install the packed CLI into a temp prefix and run `afus --help` before publishing.
+
+## Pre-release notes for public alpha
+
+- Confirm `docs/limitations.md` prominently states that command filtering is defense-in-depth, not an OS sandbox.
+- Confirm `docs/limitations.md` documents `better-sqlite3` native addon compilation requirements for Alpine Linux and ARM targets.
+- Confirm SECURITY.md, CONTRIBUTING.md, and CHANGELOG.md are present and non-trivial.
+- Confirm `afus acceptance suite` passes 4/4 scenarios including the bug-fix scenario with an actual `node --test math.test.mjs` exit-code check.

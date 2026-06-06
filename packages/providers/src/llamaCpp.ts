@@ -17,7 +17,7 @@ function parseTimeoutMs(env: NodeJS.ProcessEnv, fallback = 600000) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function parseMaxTokens(env: NodeJS.ProcessEnv, fallback = 1024) {
+function parseMaxTokens(env: NodeJS.ProcessEnv, fallback = 2048) {
   const raw = env.LLAMA_CPP_MAX_TOKENS ?? env.LLAMA_SERVER_MAX_TOKENS;
   if (!raw) return fallback;
   const parsed = Number(raw);

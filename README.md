@@ -71,6 +71,7 @@ Generated per-repo files:
 
 Security notes:
 
+- **Command filtering is defense-in-depth, not an OS sandbox.** Afus gates shell commands through configurable allow/deny lists and approval prompts. Approved commands still execute on the host with the same OS privileges as the `afus` process — there is no container, seccomp, chroot, or process-isolation boundary. For higher-assurance workloads, run Afus inside a container or VM. See `docs/limitations.md` for details.
 - Cloud packet summary previews are compact; send flows must show the full redacted packet review before approval.
 - Filesystem reads/search/list/packet snippets refuse symlink escapes outside the repository boundary.
 - `afus packet --from` is routed through the same bash permission checks as agent-triggered commands.
@@ -79,3 +80,11 @@ Security notes:
 - HTML demo acceptance includes deterministic Tic Tac Toe artifact validation for cell indexes, click handlers, win/draw logic, reset controls, and script syntax.
 - `afus acceptance suite` runs read-only, HTML-demo, bug-fix, and untrusted-mode fixture scenarios.
 - See `docs/architecture.md`, `docs/release.md`, `docs/comparison.md`, `docs/limitations.md`, and `docs/github-issues.md` for OSS launch context.
+
+## Native addon: better-sqlite3
+
+Afus uses `better-sqlite3` for the local audit trail. It is a native Node.js addon that requires compilation or a matching prebuilt binary.
+
+- **Alpine Linux**: Alpine uses musl libc; glibc prebuilts do not work. Install build tools (`apk add python3 make g++`) so `node-gyp` can compile from source, or use a glibc-based image.
+- **ARM / Apple Silicon**: prebuilts are available for common arm64 targets; if none matches, build tools must be present for source compilation.
+- See `docs/limitations.md` for full platform requirements.

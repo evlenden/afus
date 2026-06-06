@@ -50,4 +50,28 @@ describe("buildPacket", () => {
     expect(packet.task).toBe("Fix [REDACTED:env_secret]");
     expect(JSON.stringify(packet)).not.toContain("super-secret-123");
   });
+
+  it("redacts bearer tokens and JSON secrets from tool result snippets in localAttempts", async () => {
+    const cwd = await tempRepo();
+    const toolOutput = JSON.stringify({
+      stdout: 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig',
+      stderr: "",
+      exitCode: 0
+    });
+
+    const packet = await buildPacket({ cwd, config, task: "test", files: [], localAttempts: [toolOutput] });
+
+    expect(JSON.stringify(packet.localAttempts)).not.toContain("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9");
+    expect(packet.redactions).toHaveProperty("bearer_token");
+  });
+
+  it("redacts database URLs embedded in run_command output stored as localAttempts", async () => {
+    const cwd = await tempRepo();
+    const toolOutput = JSON.stringify({ stdout: "Connected to postgres://admin:hunter2@prod.db/myapp", exitCode: 0 });
+
+    const packet = await buildPacket({ cwd, config, task: "test", files: [], localAttempts: [toolOutput] });
+
+    expect(JSON.stringify(packet.localAttempts)).not.toContain("hunter2");
+    expect(packet.redactions.database_url).toBeGreaterThanOrEqual(1);
+  });
 });

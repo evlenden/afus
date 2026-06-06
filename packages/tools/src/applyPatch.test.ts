@@ -62,4 +62,32 @@ describe("applyPatch workflow helpers", () => {
     await expect(previewPatch({ cwd, patch: traversalPatch })).rejects.toThrow(/escapes repository root|Unsafe patch path/);
     await expect(applyPatch({ cwd, patch: traversalPatch })).rejects.toThrow(/escapes repository root|Unsafe patch path/);
   });
+
+  it("explicitly rejects patches with ../ path components before git apply", async () => {
+    const cwd = await makeRepo();
+    const deepTraversalPatch = `diff --git a/hello.txt b/../../outside.txt
+--- a/hello.txt
++++ b/../../outside.txt
+@@ -1 +1 @@
+-hello
++outside
+`;
+
+    await expect(previewPatch({ cwd, patch: deepTraversalPatch })).rejects.toThrow(/Unsafe patch path/);
+    await expect(applyPatch({ cwd, patch: deepTraversalPatch })).rejects.toThrow(/Unsafe patch path/);
+  });
+
+  it("explicitly rejects patches with absolute paths before git apply", async () => {
+    const cwd = await makeRepo();
+    const absolutePathPatch = `diff --git a/hello.txt b/hello.txt
+--- a/hello.txt
++++ /etc/passwd
+@@ -1 +1 @@
+-hello
++pwned
+`;
+
+    await expect(previewPatch({ cwd, patch: absolutePathPatch })).rejects.toThrow(/Unsafe patch path/);
+    await expect(applyPatch({ cwd, patch: absolutePathPatch })).rejects.toThrow(/Unsafe patch path/);
+  });
 });

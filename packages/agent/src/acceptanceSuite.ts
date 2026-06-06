@@ -87,8 +87,21 @@ export async function runAcceptanceSuite(options: AcceptanceSuiteOptions): Promi
     persistSession: options.persistSession ?? false,
     approve: async (kind, summary) => kind === "read" || (kind === "edit" && isApprovedBugFixEdit(summary)) || (kind === "bash" && summary === "node --test math.test.mjs")
   });
-  const fixedSource = await fs.readFile(path.join(bugCwd, "math.js"), "utf8");
-  results.push(scenario("bug-fix", { passed: bug.message.length > 0 && fixedSource.includes("a + b"), message: bug.message }));
+  // Require that node --test was actually executed AND exited 0. A source string-match is insufficient
+  // because a fake fix could write 'a + b' as a comment while still computing a - b.
+  const runObs = bug.session.messages.find((m) => m.content.startsWith("Observation from run_command:"));
+  let testExitedZero = false;
+  if (runObs) {
+    try {
+      const parsed = JSON.parse(runObs.content.slice("Observation from run_command: ".length));
+      testExitedZero = parsed?.exitCode === 0;
+    } catch { /* malformed observation */ }
+  }
+  results.push(scenario("bug-fix", {
+    passed: bug.message.length > 0 && testExitedZero,
+    message: bug.message,
+    diagnostics: runObs ? undefined : "node --test math.test.mjs was not executed"
+  }));
 
   const untrustedCwd = await createUntrustedFixture(options.workspace);
   const untrustedConfig = applyUntrustedMode({ ...options.config, security: { untrusted_mode: true } });

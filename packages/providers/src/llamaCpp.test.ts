@@ -31,7 +31,7 @@ describe("LlamaCppProvider", () => {
         messages: [{ role: "user", content: "say hi" }],
         stream: true,
         temperature: 0.2,
-        max_tokens: 1024,
+        max_tokens: 2048,
         response_format: { type: "json_object" }
       });
       return {
@@ -130,5 +130,10 @@ describe("LlamaCppProvider", () => {
     const provider = new LlamaCppProvider("http://llama.local:8080", "qwen-coder.gguf");
 
     await expect(provider.chat([{ role: "user", content: "say hi" }])).resolves.toBe("ok");
+  });
+
+  it("uses a default max_tokens of at least 2048 to support full-length coding responses", () => {
+    const provider = new LlamaCppProvider("http://llama.local:8080", "qwen-coder.gguf");
+    expect(provider.maxTokens).toBeGreaterThanOrEqual(2048);
   });
 });

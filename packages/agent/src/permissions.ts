@@ -17,27 +17,41 @@ function matchesAny(command: string, patterns: string[]) {
   return patterns.some((glob) => globToRegExp(glob).test(command));
 }
 
+function hasShellOperator(command: string): boolean {
+  // Semicolons, pipes, ampersands, redirections, backticks, command
+  // substitutions, and raw newlines all alter shell execution beyond a single
+  // allow-listed command. Check the raw command because shell=true executes the
+  // original string, not the normalized version used for display/glob matching.
+  return /[;|&<>`\n\r]|\$\(/.test(command);
+}
+
+const separator = String.raw`[;&|\n\r]`;
+
 const dangerousCommandPatterns: RegExp[] = [
-  /(^|[;&|]\s*)sudo(\s|$)/,
-  /(^|[;&|]\s*)rm\s+[^;&|]*-(?:[^;&|\s]*r[^;&|\s]*f|[^;&|\s]*f[^;&|\s]*r)\b/,
-  /\bcurl\b[^|;&]*\|\s*(?:sh|bash)\b/,
-  /\bwget\b[^|;&]*\|\s*(?:sh|bash)\b/,
-  /(^|[;&|]\s*)chmod\s+[^;&|]*(?:777|\+s)\b/,
-  /(^|[;&|]\s*)chown\s+[^;&|]*\s+\//
+  new RegExp(`(^|${separator}\\s*)sudo(\\s|$)`),
+  /\brm\s+[^;&|\n\r]*-(?:[^;&|\n\r\s]*r[^;&|\n\r\s]*f|[^;&|\n\r\s]*f[^;&|\n\r\s]*r)\b/,
+  /\bcurl\b[^|;&\n\r]*\|\s*(?:sh|bash)\b/,
+  /\bwget\b[^|;&\n\r]*\|\s*(?:sh|bash)\b/,
+  new RegExp(`(^|${separator}\\s*)chmod\\s+[^;&|\\n\\r]*(?:777|\\+s)\\b`),
+  new RegExp(`(^|${separator}\\s*)chown\\s+[^;&|\\n\\r]*\\s+\\/`)
 ];
 
 const mutatingCommandPatterns: RegExp[] = [
-  /(^|[;&|]\s*)(?:touch|mkdir|mv|cp|rm|rmdir|install)\b/,
-  /(^|[;&|]\s*)(?:npm|pnpm|yarn|bun)\s+(?:install|add|remove|update|link|unlink)\b/,
-  /(^|[;&|]\s*)git\s+(?:checkout|switch|merge|rebase|reset|clean|commit|push|pull|fetch|apply)\b/,
-  /(^|[;&|]\s*)python(?:3)?\s+[^;&|]*(?:write|edit|patch|generate|migrate|seed)[^;&|]*\.py\b/,
+  new RegExp(`(^|${separator}\\s*)(?:touch|mkdir|mv|cp|rm|rmdir|install)\\b`),
+  new RegExp(`(^|${separator}\\s*)(?:npm|pnpm|yarn|bun)\\s+(?:install|add|remove|update|link|unlink)\\b`),
+  new RegExp(`(^|${separator}\\s*)git\\s+(?:checkout|switch|merge|rebase|reset|clean|commit|push|pull|fetch|apply)\\b`),
+  new RegExp(`(^|${separator}\\s*)python(?:3)?\\s+[^;&|\\n\\r]*(?:write|edit|patch|generate|migrate|seed)[^;&|\\n\\r]*\\.py\\b`),
   /(^|[^>])>\s*\S+/,
   />>\s*\S+/,
-  /(^|[;&|]\s*)tee\s+(?:-a\s+)?\S+/
+  /<\s*\S+/,
+  new RegExp(`(^|${separator}\\s*)tee\\s+(?:-a\\s+)?\\S+`),
+  /\b(?:bash|sh|zsh|fish)\s+-[^\s]*c\b/,
+  /\b(?:node|deno|bun)\s+-e\b/,
+  /\bpython(?:3)?\s+-c\b/
 ];
 
 function hasDangerousRm(command: string) {
-  for (const segment of command.split(/[;&|]+/).map((part) => part.trim())) {
+  for (const segment of command.split(/[;&|\n\r]+/).map((part) => part.trim())) {
     const match = segment.match(/^rm\s+(.+)$/);
     if (!match) continue;
     const args = match[1].split(/\s+/).map((arg) => arg.replace(/^['"]|['"]$/g, ""));
@@ -60,17 +74,20 @@ export function checkCommandPermission(command: string, config: AfusConfig): Per
   const normalized = normalizeCommand(command);
   if (!normalized) return { allowed: false, requiresApproval: false, reason: "Empty command" };
 
-  if (hasDangerousPattern(normalized)) {
+  if (hasDangerousPattern(command) || hasDangerousPattern(normalized)) {
     return { allowed: false, requiresApproval: false, reason: "Command matches built-in dangerous pattern" };
   }
   if (matchesAny(normalized, config.permissions.bash.deny)) {
     return { allowed: false, requiresApproval: false, reason: "Command matches deny rule" };
   }
-  if (matchesAny(normalized, config.permissions.bash.allow)) {
+  if (!hasShellOperator(command) && matchesAny(normalized, config.permissions.bash.allow)) {
     return { allowed: true, requiresApproval: false, reason: "Command matches allow rule" };
   }
-  if (hasMutatingPattern(normalized)) {
+  if (hasMutatingPattern(command) || hasMutatingPattern(normalized)) {
     return { allowed: false, requiresApproval: true, reason: "Command may modify files or system state" };
+  }
+  if (hasShellOperator(command)) {
+    return { allowed: false, requiresApproval: true, reason: "Command contains shell operators and needs user approval" };
   }
   if (config.permissions.bash.default === "allow") {
     return { allowed: true, requiresApproval: false, reason: "Allowed by default" };

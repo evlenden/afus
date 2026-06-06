@@ -54,6 +54,133 @@ function looksLikeMalformedAction(content: string) {
   return /\b(tool_call|final_answer|request_escalation|read_file|list_files|search_text|git_diff|apply_patch|run_command|write_file|ask_cloud|build_packet)\b|"(?:type|tool|args)"\s*:/.test(content);
 }
 
+const actionLikeValues = new Set([
+  "tool_call",
+  "final_answer",
+  "request_escalation",
+  "read_file",
+  "list_files",
+  "search_text",
+  "git_diff",
+  "apply_patch",
+  "run_command",
+  "write_file",
+  "ask_cloud",
+  "build_packet"
+]);
+
+function sanitizeCloudJsonString(value: string): string {
+  const fragmentSanitized = sanitizeEmbeddedCloudJson(value);
+  return fragmentSanitized
+    .replace(/"type"\s*:\s*"(tool_call|final_answer|request_escalation|read_file|list_files|search_text|git_diff|apply_patch|run_command|write_file|ask_cloud|build_packet)"/g, '"type":"cloud_advisory_$1"')
+    .replace(/"tool"\s*:\s*"(run_command|apply_patch|write_file|read_file|list_files|search_text|git_diff|ask_cloud|build_packet)"/g, '"tool":"cloud_advisory_$1"');
+}
+
+function sanitizeCloudJsonValue(value: unknown): unknown {
+  if (typeof value === "string") return sanitizeCloudJsonString(value);
+  if (Array.isArray(value)) return value.map(sanitizeCloudJsonValue);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => {
+    if ((key === "type" || key === "tool") && typeof entry === "string" && actionLikeValues.has(entry)) {
+      return [key, `cloud_advisory_${entry}`];
+    }
+    return [key, sanitizeCloudJsonValue(entry)];
+  }));
+}
+
+function parseCloudJsonCandidate(candidate: string): unknown {
+  try {
+    return JSON.parse(candidate);
+  } catch (firstError) {
+    if (!candidate.includes('\\"')) throw firstError;
+    return JSON.parse(candidate.replaceAll('\\"', '"'));
+  }
+}
+
+function sanitizeCloudJsonCandidate(candidate: string) {
+  return JSON.stringify(sanitizeCloudJsonValue(parseCloudJsonCandidate(candidate)));
+}
+
+function findJsonFragmentEnd(text: string, start: number): number | undefined {
+  const opening = text[start];
+  const closing = opening === "{" ? "}" : opening === "[" ? "]" : undefined;
+  if (!closing) return undefined;
+  const stack = [closing];
+  let inString = false;
+  let escaped = false;
+  for (let index = start + 1; index < text.length; index += 1) {
+    const char = text[index];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+    if (char === "{") stack.push("}");
+    else if (char === "[") stack.push("]");
+    else if (char === stack.at(-1)) {
+      stack.pop();
+      if (stack.length === 0) return index + 1;
+    }
+  }
+  return undefined;
+}
+
+function sanitizeEmbeddedCloudJson(answer: string): string {
+  let result = "";
+  let index = 0;
+  while (index < answer.length) {
+    const char = answer[index];
+    if (char !== "{" && char !== "[") {
+      result += char;
+      index += 1;
+      continue;
+    }
+    const end = findJsonFragmentEnd(answer, index);
+    if (!end) {
+      result += char;
+      index += 1;
+      continue;
+    }
+    const fragment = answer.slice(index, end);
+    try {
+      result += sanitizeCloudJsonCandidate(fragment);
+      index = end;
+    } catch {
+      result += char;
+      index += 1;
+    }
+  }
+  return result;
+}
+
+function sanitizeCloudResponse(answer: string): string {
+  // Neutralize action-type and tool-name keys so cloud responses containing
+  // action-shaped JSON cannot be ingested by the local model as executable instructions.
+  const trimmed = answer.trim();
+  const candidates = [trimmed];
+  if (trimmed.includes('\\"')) candidates.push(trimmed.replaceAll('\\"', '"'));
+  for (const candidate of candidates) {
+    if (!candidate.startsWith("{") && !candidate.startsWith("[")) continue;
+    try {
+      return sanitizeCloudJsonCandidate(candidate);
+    } catch {
+      // Fall back to embedded-fragment and regex neutralization for non-JSON cloud prose.
+    }
+  }
+  const fragmentSanitized = sanitizeEmbeddedCloudJson(answer);
+  return fragmentSanitized
+    .replace(/"type"\s*:\s*"(tool_call|final_answer|request_escalation|read_file|list_files|search_text|git_diff|apply_patch|run_command|write_file|ask_cloud|build_packet)"/g, '"type":"cloud_advisory_$1"')
+    .replace(/"tool"\s*:\s*"(run_command|apply_patch|write_file|read_file|list_files|search_text|git_diff|ask_cloud|build_packet)"/g, '"tool":"cloud_advisory_$1"');
+}
+
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
@@ -174,7 +301,7 @@ export async function startAgentLoop(task: string, config: AfusConfig, cwd = pro
       }
       try {
         const answer = await withTimeout((options.cloudAsk ?? ((packet) => new AnthropicProvider(config.cloud.model).ask(packet)))(lastPacket), options.cloudTimeoutMs ?? 120000, "cloud escalation");
-        session.messages.push({ role: "user", content: `Observation from ask_cloud: ${answer}` });
+        session.messages.push({ role: "user", content: `Observation from ask_cloud: ${sanitizeCloudResponse(answer)}` });
       } catch (error: any) {
         session.messages.push({ role: "user", content: `Observation from ask_cloud: ${error.message}` });
       }

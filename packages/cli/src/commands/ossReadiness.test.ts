@@ -31,4 +31,28 @@ describe("OSS readiness docs", () => {
     expect(script).toContain("npm install --prefix");
     expect(script).toContain(".bin/afus");
   });
+
+  it("includes OSS governance docs: SECURITY.md, CONTRIBUTING.md, and CHANGELOG.md", async () => {
+    const root = process.cwd();
+    const required = ["SECURITY.md", "CONTRIBUTING.md", "CHANGELOG.md"];
+    for (const file of required) {
+      const stat = await fs.stat(path.join(root, file)).catch(() => null);
+      expect(stat, `${file} must exist`).not.toBeNull();
+      const content = await fs.readFile(path.join(root, file), "utf8");
+      expect(content.length, `${file} must be non-trivial`).toBeGreaterThan(100);
+    }
+  });
+
+  it("limitations doc states command filtering is defense-in-depth, not an OS sandbox", async () => {
+    const root = process.cwd();
+    const content = await fs.readFile(path.join(root, "docs/limitations.md"), "utf8");
+    expect(content).toContain("defense-in-depth");
+    expect(content.toLowerCase()).toContain("os sandbox");
+  });
+
+  it("limitations doc documents better-sqlite3 native addon compilation requirements", async () => {
+    const root = process.cwd();
+    const content = await fs.readFile(path.join(root, "docs/limitations.md"), "utf8");
+    expect(content).toContain("better-sqlite3");
+  });
 });

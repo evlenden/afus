@@ -38,6 +38,8 @@ function validatePatchTargets(cwd: string, patch: string) {
   if (files.length === 0) throw new Error("Patch has no target files");
   for (const file of files) {
     if (file.startsWith("-") || file.includes("\0")) throw new Error(`Unsafe patch path: ${file}`);
+    if (file.startsWith("/")) throw new Error(`Unsafe patch path: absolute path not allowed: ${file}`);
+    if (file.split("/").some((part) => part === "..")) throw new Error(`Unsafe patch path: path traversal not allowed: ${file}`);
     resolveInsideCwd(cwd, file);
   }
   return files;

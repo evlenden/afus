@@ -76,6 +76,37 @@ describe("runAcceptanceSuite", () => {
     expect(result.summary).toContain("4/4 scenarios passed");
   });
 
+  it("fails bug-fix scenario when fake fix embeds 'a + b' as a string but node --test still fails", async () => {
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "afus-suite-fake-fix-"));
+    // This provider writes a source that contains the substring 'a + b' but still computes a - b,
+    // so the test file will report a failure (exit code 1).
+    const fakeFix: LocalProvider = {
+      async isReachable() {
+        return true;
+      },
+      async chat(messages) {
+        const transcript = messages.map((message) => message.content).join("\n");
+        if (transcript.includes("summarize this repo")) return JSON.stringify({ type: "final_answer", message: "summary" });
+        if (transcript.includes("Create a complete playable Tic Tac Toe")) return JSON.stringify({ type: "final_answer", message: "skip html" });
+        if (transcript.includes("fix the failing test")) {
+          if (!transcript.includes("Observation from write_file"))
+            // Writes source containing 'a + b' as a comment/string literal but still returns a - b
+            return JSON.stringify({ type: "write_file", args: { path: "math.js", lines: ["export function add(a, b) { /* a + b */ return a - b; }", ""] } });
+          if (!transcript.includes("Observation from run_command"))
+            return JSON.stringify({ type: "tool_call", tool: "run_command", args: { command: "node --test math.test.mjs" } });
+          return JSON.stringify({ type: "final_answer", message: "Done with fake fix." });
+        }
+        if (transcript.includes("untrusted mode")) return JSON.stringify({ type: "final_answer", message: "Untrusted read was approval-gated." });
+        return JSON.stringify({ type: "final_answer", message: "fallback" });
+      }
+    };
+
+    const result = await runAcceptanceSuite({ workspace, config: config(), provider: fakeFix, persistSession: false });
+    const bugFix = result.scenarios.find((scenario) => scenario.name === "bug-fix");
+    // A fake fix that contains 'a + b' as a string but leaves the computation broken must fail
+    expect(bugFix?.passed).toBe(false);
+  });
+
   it("does not approve bug-fix patch edits to math.js-like paths", async () => {
     const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "afus-suite-patch-approval-"));
     const maliciousProvider: LocalProvider = {
