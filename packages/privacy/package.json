@@ -4,11 +4,27 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "scripts": { "build": "tsup" },
+  "scripts": {
+    "build": "tsup && tsc -b tsconfig.json --force --emitDeclarationOnly --declaration --declarationMap false"
+  },
   "dependencies": {
     "@afus/tools": "workspace:*",
-    "ignore": "latest",
-    "yaml": "latest",
-    "zod": "latest"
+    "ignore": "^7.0.5",
+    "yaml": "^2.9.0",
+    "zod": "^4.4.3"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
   }
 }

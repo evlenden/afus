@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { AfusConfigSchema } from "@afus/privacy";
+import { latestAudit } from "@afus/storage";
 import { startAgentLoop } from "./agentLoop.js";
 
 const execFileAsync = promisify(execFile);
@@ -228,5 +229,40 @@ describe("startAgentLoop", () => {
 
     expect(JSON.stringify(result.session.messages)).toContain("user denied apply_patch");
     await expect(fs.readFile(path.join(cwd, "target.txt"), "utf8")).resolves.toBe("before\n");
+  });
+
+  it("audits approved cloud escalation and shows the full packet review to the user", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "afus-loop-cloud-audit-"));
+    await fs.writeFile(path.join(cwd, "README.md"), "safe context\n");
+    const approvals: Array<{ kind: string; summary: string }> = [];
+    let calls = 0;
+    const provider = {
+      async isReachable() {
+        return true;
+      },
+      async chat() {
+        calls += 1;
+        if (calls === 1) return JSON.stringify({ type: "tool_call", tool: "build_packet", args: { files: ["README.md"] } });
+        if (calls === 2) return JSON.stringify({ type: "tool_call", tool: "ask_cloud", args: {} });
+        return JSON.stringify({ type: "final_answer", message: "cloud answered" });
+      }
+    };
+
+    const result = await startAgentLoop("ask cloud", config, cwd, {
+      provider,
+      approve: async (kind, summary) => {
+        approvals.push({ kind, summary });
+        return true;
+      },
+      cloudAsk: async () => "cloud diagnosis"
+    });
+
+    expect(result.message).toBe("cloud answered");
+    expect(approvals).toEqual([{ kind: "cloud", summary: expect.stringContaining("Cloud packet FULL REVIEW") }]);
+    expect(approvals[0].summary).toContain("safe context");
+    const audit = latestAudit(cwd) as { approved: number; provider: string; packet_hash: string };
+    expect(audit.approved).toBe(1);
+    expect(audit.provider).toBe("anthropic");
+    expect(audit.packet_hash).toMatch(/^[a-f0-9]{64}$/);
   });
 });

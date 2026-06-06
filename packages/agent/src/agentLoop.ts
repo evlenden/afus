@@ -1,8 +1,8 @@
 import { buildContext } from "@afus/context";
 import { AnthropicProvider } from "@afus/providers";
-import { buildPacket, formatPacketPreview, type AfusConfig } from "@afus/privacy";
+import { buildPacket, formatFullPacketReview, formatPacketPreview, type AfusConfig } from "@afus/privacy";
 import { createLocalProvider, localProviderUnavailableMessage } from "./providerFactory.js";
-import { createSession, saveSession, type AfusSession } from "@afus/storage";
+import { createSession, saveSession, saveAudit, type AfusSession } from "@afus/storage";
 import { availableTools, previewPatch, toolRegistry, type ToolName } from "@afus/tools";
 import { parseModelAction } from "./action.js";
 import { confirmPermission, type PermissionKind } from "./permissions.js";
@@ -19,6 +19,7 @@ export type AgentLoopOptions = {
   approve?: (kind: PermissionKind, summary: string, config: AfusConfig) => Promise<boolean>;
   persistSession?: boolean;
   session?: AfusSession;
+  cloudAsk?: (packet: Awaited<ReturnType<typeof buildPacket>>) => Promise<string>;
 };
 
 export const systemPrompt = `You are Afus, a local-first coding agent.
@@ -127,12 +128,25 @@ export async function startAgentLoop(task: string, config: AfusConfig, cwd = pro
         session.messages.push({ role: "user", content: "Observation: packet is over budget; ask_cloud blocked" });
         continue;
       }
-      const allowed = await approve("cloud", formatPacketPreview(lastPacket), config);
+      const allowed = await approve("cloud", `${formatPacketPreview(lastPacket)}\n\n${formatFullPacketReview(lastPacket)}`, config);
+      let packetHash: string | undefined;
+      if (config.privacy.audit_cloud_calls) {
+        packetHash = saveAudit(cwd, {
+          provider: config.cloud.provider,
+          model: config.cloud.model,
+          taskSummary: lastPacket.task,
+          packet: lastPacket,
+          included: lastPacket.snippets.map((snippet) => snippet.path),
+          redactions: lastPacket.redactions,
+          tokenEstimate: lastPacket.tokenEstimate,
+          approved: allowed
+        });
+      }
       if (!allowed) {
-        session.messages.push({ role: "user", content: "Observation: user denied cloud escalation" });
+        session.messages.push({ role: "user", content: packetHash ? `Observation: user denied cloud escalation; audit metadata saved with packet hash ${packetHash}` : "Observation: user denied cloud escalation" });
         continue;
       }
-      const answer = await new AnthropicProvider(config.cloud.model).ask(lastPacket);
+      const answer = await (options.cloudAsk ?? ((packet) => new AnthropicProvider(config.cloud.model).ask(packet)))(lastPacket);
       session.messages.push({ role: "user", content: `Observation from ask_cloud: ${answer}` });
       await persistIfNeeded(cwd, session, options);
       continue;

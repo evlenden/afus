@@ -31,4 +31,23 @@ describe("buildPacket", () => {
     const cwd = await tempRepo();
     await expect(buildPacket({ cwd, config, task: "test", files: ["../outside"], localAttempts: [] })).rejects.toThrow(/escapes repository/);
   });
+
+  it("rejects symlinks that resolve outside the repository", async () => {
+    const cwd = await tempRepo();
+    const outside = path.join(os.tmpdir(), `afus-secret-${Date.now()}.txt`);
+    await fs.writeFile(outside, "API_KEY=outside-secret\n");
+    await fs.symlink(outside, path.join(cwd, "leak.txt"));
+
+    await expect(buildPacket({ cwd, config, task: "test", files: ["leak.txt"], localAttempts: [] })).rejects.toThrow(/outside repository boundary/);
+  });
+
+  it("redacts secrets from task text before packet preview, send, and audit", async () => {
+    const cwd = await tempRepo();
+    await fs.writeFile(path.join(cwd, "README.md"), "safe\n");
+
+    const packet = await buildPacket({ cwd, config, task: "Fix API_KEY=super-secret-123", files: ["README.md"], localAttempts: [] });
+
+    expect(packet.task).toBe("Fix [REDACTED:env_secret]");
+    expect(JSON.stringify(packet)).not.toContain("super-secret-123");
+  });
 });

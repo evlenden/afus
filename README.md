@@ -62,5 +62,14 @@ Provider metadata is centralized in `packages/providers/src/registry.ts`. To add
 
 Generated per-repo files:
 
-- `.afus.yml` — model, privacy, permission, and context config.
-- `.afusignore` — files Afus must exclude from cloud packets.
+- `.afus.yml` — provider, privacy, permission, and context settings.
+- `.afusignore` — files never included in cloud packets.
+- `.afus/sessions/*.json` — local session transcripts; obvious secrets are redacted before persistence and files are written with private permissions.
+- `.afus/audit.sqlite` — cloud packet metadata/audit rows.
+
+Security notes:
+
+- Cloud packet summary previews are compact; send flows must show the full redacted packet review before approval.
+- Filesystem reads/search/list/packet snippets refuse symlink escapes outside the repository boundary.
+- `afus packet --from` is routed through the same bash permission checks as agent-triggered commands.
+- Command execution caps captured output and marks timeout results.

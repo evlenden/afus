@@ -52,6 +52,8 @@ export async function buildPacket(input: PacketInput): Promise<CloudPacket> {
   const truncated: string[] = [];
   const redactions: Record<string, number> = {};
 
+  const redactedTask = redactSecrets(input.task);
+  mergeFindings(redactions, redactedTask);
   const redactedError = input.error ? redactSecrets(input.error) : undefined;
   if (redactedError) mergeFindings(redactions, redactedError);
   const redactedAttempts = (input.localAttempts ?? []).map((attempt) => {
@@ -96,10 +98,10 @@ export async function buildPacket(input: PacketInput): Promise<CloudPacket> {
     diff = trimmed.text;
   }
 
-  const text = JSON.stringify({ task: input.task, error: redactedError?.text, snippets: budgetedSnippets, diff, localAttempts: redactedAttempts });
+  const text = JSON.stringify({ task: redactedTask.text, error: redactedError?.text, snippets: budgetedSnippets, diff, localAttempts: redactedAttempts });
   const tokenEstimate = estimateTokens(text);
   return {
-    task: input.task,
+    task: redactedTask.text,
     error: redactedError?.text,
     snippets: budgetedSnippets,
     excluded: Array.from(new Set(excluded)),
