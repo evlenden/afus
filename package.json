@@ -11,7 +11,8 @@
     "afus": "tsx packages/cli/src/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "test": "vitest run",
-    "lint": "tsc -b --pretty false"
+    "lint": "tsc -b --pretty false",
+    "release:check": "scripts/release-check.sh"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
@@ -24,5 +25,11 @@
   "packageManager": "pnpm@10.24.0",
   "engines": {
     "node": ">=22"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild"
+    ]
   }
 }

@@ -5,6 +5,12 @@ Afus releases should be boring and reproducible.
 ## Pre-release checklist
 
 ```bash
+pnpm release:check
+```
+
+`pnpm release:check` runs the full local release gate:
+
+```bash
 pnpm install --frozen-lockfile
 pnpm test
 pnpm typecheck
@@ -13,10 +19,11 @@ pnpm build
 pnpm audit --audit-level moderate
 for pkg in packages/*; do
   if [ -f "$pkg/package.json" ]; then
-    (cd "$pkg" && npm pack --dry-run)
+    (cd "$pkg" && npm pack --dry-run --json)
   fi
 done
 scripts/install-smoke.sh
+git diff --check
 ```
 
 ## Versioning

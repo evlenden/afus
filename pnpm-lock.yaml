@@ -44,12 +44,13 @@ importers:
       '@afus/tools':
         specifier: workspace:*
         version: link:../tools
-      '@types/prompts':
-        specifier: ^2.4.9
-        version: 2.4.9
       prompts:
         specifier: ^2.4.2
         version: 2.4.2
+    devDependencies:
+      '@types/prompts':
+        specifier: ^2.4.9
+        version: 2.4.9
 
   packages/cli:
     dependencies:

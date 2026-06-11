@@ -32,6 +32,27 @@ describe("OSS readiness docs", () => {
     expect(script).toContain(".bin/afus");
   });
 
+  it("ships a one-command release check wired into package.json and release docs", async () => {
+    const root = process.cwd();
+    const releaseCheckPath = path.join(root, "scripts", "release-check.sh");
+    const releaseCheck = await fs.readFile(releaseCheckPath, "utf8");
+    const packageJson = JSON.parse(await fs.readFile(path.join(root, "package.json"), "utf8"));
+    const releaseDoc = await fs.readFile(path.join(root, "docs", "release.md"), "utf8");
+
+    expect(releaseCheck).toContain("pnpm test");
+    expect(releaseCheck).toContain('export CI="${CI:-true}"');
+    expect(releaseCheck).toContain("pnpm typecheck");
+    expect(releaseCheck).toContain("pnpm lint");
+    expect(releaseCheck).toContain("pnpm build");
+    expect(releaseCheck).toContain("pnpm audit --audit-level moderate");
+    expect(releaseCheck).toContain("pnpm rebuild better-sqlite3 esbuild");
+    expect(releaseCheck).toContain("require.resolve('better-sqlite3', { paths: ['packages/storage'] })");
+    expect(releaseCheck).toContain("scripts/install-smoke.sh");
+    expect(packageJson.scripts["release:check"]).toBe("scripts/release-check.sh");
+    expect(packageJson.pnpm.onlyBuiltDependencies).toEqual(expect.arrayContaining(["better-sqlite3", "esbuild"]));
+    expect(releaseDoc).toContain("pnpm release:check");
+  });
+
   it("includes OSS governance docs: SECURITY.md, CONTRIBUTING.md, and CHANGELOG.md", async () => {
     const root = process.cwd();
     const required = ["SECURITY.md", "CONTRIBUTING.md", "CHANGELOG.md"];
