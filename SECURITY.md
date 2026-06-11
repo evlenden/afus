@@ -6,6 +6,8 @@ Afus is a local-first coding agent. Please treat it as pre-1.0 software until a 
 
 Please report suspected vulnerabilities privately to the project maintainers instead of opening a public issue with exploit details.
 
+Until GitHub Private Vulnerability Reporting is enabled for the public repository, use `security@afus.dev` for private reports. After the repository is public, maintainers should also enable GitHub Security Advisories and link that private reporting form here.
+
 Include:
 
 - Afus version or commit SHA

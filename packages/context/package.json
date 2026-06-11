@@ -25,5 +25,14 @@
   ],
   "engines": {
     "node": ">=22"
+  },
+  "description": "Repository context selection utilities for Afus cloud and local workflows.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/evlenden/afus.git",
+    "directory": "packages/context"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

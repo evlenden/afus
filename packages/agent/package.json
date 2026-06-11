@@ -31,5 +31,14 @@
   },
   "devDependencies": {
     "@types/prompts": "^2.4.9"
+  },
+  "description": "Afus agent loop, local-first orchestration, and acceptance harnesses.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/evlenden/afus.git",
+    "directory": "packages/agent"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

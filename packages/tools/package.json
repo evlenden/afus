@@ -24,5 +24,14 @@
   ],
   "engines": {
     "node": ">=22"
+  },
+  "description": "Safe filesystem and command tools used by the Afus agent runtime.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/evlenden/afus.git",
+    "directory": "packages/tools"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

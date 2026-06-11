@@ -26,5 +26,14 @@
   ],
   "engines": {
     "node": ">=22"
+  },
+  "description": "Privacy configuration, redaction, and cloud packet building for Afus.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/evlenden/afus.git",
+    "directory": "packages/privacy"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -95,6 +95,41 @@ describe("OSS readiness docs", () => {
     }
   });
 
+  it("declares public npm metadata for every publishable workspace package", async () => {
+    const root = process.cwd();
+    const packageDirs = (await fs.readdir(path.join(root, "packages"))).sort();
+    for (const dir of packageDirs) {
+      const packagePath = path.join(root, "packages", dir, "package.json");
+      const pkg = JSON.parse(await fs.readFile(packagePath, "utf8"));
+      expect(pkg.name, dir).toMatch(/^@afus\//);
+      expect(pkg.description, `${pkg.name} description`).toEqual(expect.any(String));
+      expect(pkg.description.length, `${pkg.name} description`).toBeGreaterThan(10);
+      expect(pkg.publishConfig, `${pkg.name} publishConfig`).toEqual({ access: "public" });
+      expect(pkg.repository, `${pkg.name} repository`).toEqual({
+        type: "git",
+        url: "https://github.com/evlenden/afus.git",
+        directory: `packages/${dir}`
+      });
+    }
+  });
+
+  it("ships public launch hygiene files and ignores local release artifacts", async () => {
+    const root = process.cwd();
+    const gitignore = await fs.readFile(path.join(root, ".gitignore"), "utf8");
+    const envExample = await fs.readFile(path.join(root, ".env.example"), "utf8");
+    const security = await fs.readFile(path.join(root, "SECURITY.md"), "utf8");
+    const changelog = await fs.readFile(path.join(root, "CHANGELOG.md"), "utf8");
+
+    expect(gitignore).toMatch(/^tmp\/$/m);
+    expect(envExample).toContain("ANTHROPIC_API_KEY=");
+    expect(envExample).toContain("LLAMA_CPP_BASE_URL=");
+    expect(envExample).not.toMatch(/sk-[A-Za-z0-9_-]{12,}/);
+    expect(security).toContain("security@afus.dev");
+    expect(changelog).toContain("## [0.1.0] — alpha");
+    const unreleasedSection = changelog.split("## [0.1.0] — alpha")[0];
+    expect(unreleasedSection).not.toContain("End-to-end acceptance suite: read-only");
+  });
+
   it("limitations doc states command filtering is defense-in-depth, not an OS sandbox", async () => {
     const root = process.cwd();
     const content = await fs.readFile(path.join(root, "docs/limitations.md"), "utf8");

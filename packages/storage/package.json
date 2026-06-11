@@ -23,5 +23,14 @@
   ],
   "engines": {
     "node": ">=22"
+  },
+  "description": "Session and cloud audit persistence for Afus.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/evlenden/afus.git",
+    "directory": "packages/storage"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
