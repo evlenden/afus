@@ -1,9 +1,11 @@
+import { lstat, mkdir, realpath, writeFile } from "node:fs/promises";
+import path from "node:path";
 import prompts from "prompts";
 import { buildContext } from "@afus/context";
 import { AnthropicProvider } from "@afus/providers";
 import { buildPacket, formatFullPacketReview, formatPacketPreview, loadConfig, type AfusConfig } from "@afus/privacy";
 import { saveAudit } from "@afus/storage";
-import { runCommand as runShell } from "@afus/tools";
+import { resolveInsideCwd, runCommand as runShell } from "@afus/tools";
 import { checkCommandPermission, confirmPermission, type PermissionKind } from "@afus/agent";
 
 export async function ensurePacketFromCommandAllowed(
@@ -19,7 +21,53 @@ export async function ensurePacketFromCommandAllowed(
   return true;
 }
 
-export async function packetCommand(opts: { files?: string[]; error?: string; from?: string; send?: boolean }) {
+async function ensureExportParentInsideCwd(cwd: string, target: string) {
+  const relativeParent = path.relative(cwd, path.dirname(target));
+  let current = cwd;
+  if (relativeParent && relativeParent !== ".") {
+    for (const part of relativeParent.split(path.sep)) {
+      current = path.join(current, part);
+      try {
+        const stat = await lstat(current);
+        if (stat.isSymbolicLink()) throw new Error("Packet export parent path contains a symlink; symlink exports are not allowed");
+        if (!stat.isDirectory()) throw new Error("Packet export parent path is not a directory");
+      } catch (error: any) {
+        if (error?.code !== "ENOENT") throw error;
+        await mkdir(current);
+      }
+    }
+  }
+  const [realRoot, realParent] = await Promise.all([realpath(cwd), realpath(path.dirname(target))]);
+  const parentRelative = path.relative(realRoot, realParent);
+  if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) {
+    throw new Error("Packet export target parent resolves outside the current project; symlink escapes are not allowed");
+  }
+}
+
+async function assertExportTargetIsNotSymlink(target: string) {
+  try {
+    const stat = await lstat(target);
+    if (stat.isSymbolicLink()) throw new Error("Packet export target is a symlink; symlink exports are not allowed");
+  } catch (error: any) {
+    if (error?.code === "ENOENT") return;
+    throw error;
+  }
+}
+
+export async function writePacketExport(cwd: string, destination: string, packet: unknown) {
+  let abs: string;
+  try {
+    abs = resolveInsideCwd(cwd, destination.replaceAll("\\", "/"));
+  } catch (error) {
+    throw new Error(`Packet export path must stay inside the current project: ${(error as Error).message}`);
+  }
+  await ensureExportParentInsideCwd(cwd, abs);
+  await assertExportTargetIsNotSymlink(abs);
+  await writeFile(abs, `${JSON.stringify(packet, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+  return path.relative(cwd, abs).replaceAll("\\", "/");
+}
+
+export async function packetCommand(opts: { files?: string[]; error?: string; from?: string; send?: boolean; write?: string }) {
   const cwd = process.cwd();
   const config = loadConfig(cwd);
   let error = opts.error;
@@ -33,6 +81,11 @@ export async function packetCommand(opts: { files?: string[]; error?: string; fr
   const files = opts.files?.length ? opts.files : await buildContext(cwd);
   const packet = await buildPacket({ cwd, config, task: "Manual packet build", files, error, localAttempts: opts.from ? [`Ran ${opts.from}`] : [] });
   console.log(formatPacketPreview(packet));
+
+  if (opts.write) {
+    const written = await writePacketExport(cwd, opts.write, packet);
+    console.log(`Wrote redacted cloud packet to ${written}. Review it before sharing or sending.`);
+  }
 
   if (!opts.send) return;
   if (packet.overBudget) throw new Error("Refusing to send cloud packet because it exceeds context.max_cloud_tokens after trimming.");

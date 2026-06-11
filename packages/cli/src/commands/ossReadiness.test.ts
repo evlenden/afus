@@ -53,6 +53,14 @@ describe("OSS readiness docs", () => {
     expect(releaseDoc).toContain("pnpm release:check");
   });
 
+  it("documents redacted cloud packet export before sending", async () => {
+    const root = process.cwd();
+    const readme = await fs.readFile(path.join(root, "README.md"), "utf8");
+    expect(readme).toContain("afus packet");
+    expect(readme).toContain("--write");
+    expect(readme).toContain("redacted cloud packet");
+  });
+
   it("includes OSS governance docs: SECURITY.md, CONTRIBUTING.md, and CHANGELOG.md", async () => {
     const root = process.cwd();
     const required = ["SECURITY.md", "CONTRIBUTING.md", "CHANGELOG.md"];

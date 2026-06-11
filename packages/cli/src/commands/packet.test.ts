@@ -1,5 +1,8 @@
+import { mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { ensurePacketFromCommandAllowed } from "./packet.js";
+import { ensurePacketFromCommandAllowed, packetCommand } from "./packet.js";
 import { AfusConfigSchema, DEFAULT_CONFIG } from "@afus/privacy";
 import YAML from "yaml";
 
@@ -17,5 +20,60 @@ describe("packet command", () => {
 
     await expect(ensurePacketFromCommandAllowed("node script.js", config, approve)).resolves.toBe(true);
     expect(approve).toHaveBeenCalledWith("bash", "node script.js", config);
+  });
+
+  it("writes a full redacted cloud packet JSON to a repo-local file without sending", async () => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), "afus-packet-write-"));
+    await writeFile(path.join(cwd, ".afus.yml"), DEFAULT_CONFIG);
+    await writeFile(path.join(cwd, "secret.txt"), "token = sk-live-1234567890abcdef\n");
+    const originalCwd = process.cwd();
+    const logs: string[] = [];
+    const originalLog = console.log;
+    try {
+      process.chdir(cwd);
+      console.log = (message?: unknown) => { logs.push(String(message)); };
+      await packetCommand({ files: ["secret.txt"], error: "Bearer sk-live-abcdef1234567890abcdef", write: ".afus/cloud-packet.json" });
+    } finally {
+      console.log = originalLog;
+      process.chdir(originalCwd);
+    }
+
+    const exported = JSON.parse(await readFile(path.join(cwd, ".afus", "cloud-packet.json"), "utf8"));
+    expect(exported.error).toContain("[REDACTED:");
+    expect(exported.snippets[0].content).toContain("[REDACTED:");
+    expect(JSON.stringify(exported)).not.toContain("sk-live-1234567890abcdef");
+    expect(JSON.stringify(exported)).not.toContain("sk-live-abcdef1234567890abcdef");
+    expect(logs.join("\n")).toContain("Wrote redacted cloud packet");
+    expect(logs.join("\n")).not.toContain("Cloud packet FULL REVIEW");
+  });
+
+  it("rejects packet export paths outside the repository", async () => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), "afus-packet-write-"));
+    await writeFile(path.join(cwd, ".afus.yml"), DEFAULT_CONFIG);
+    await writeFile(path.join(cwd, "file.txt"), "hello\n");
+    const originalCwd = process.cwd();
+    try {
+      process.chdir(cwd);
+      await expect(packetCommand({ files: ["file.txt"], write: "../cloud-packet.json" })).rejects.toThrow(/inside the current project/i);
+      await expect(packetCommand({ files: ["file.txt"], write: path.join(os.tmpdir(), "cloud-packet.json") })).rejects.toThrow(/inside the current project/i);
+    } finally {
+      process.chdir(originalCwd);
+    }
+  });
+
+  it("rejects packet export through symlinked parent directories", async () => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), "afus-packet-write-"));
+    const outside = await mkdtemp(path.join(os.tmpdir(), "afus-packet-outside-"));
+    await writeFile(path.join(cwd, ".afus.yml"), DEFAULT_CONFIG);
+    await writeFile(path.join(cwd, "file.txt"), "hello\n");
+    await symlink(outside, path.join(cwd, "linked-outside"));
+    const originalCwd = process.cwd();
+    try {
+      process.chdir(cwd);
+      await expect(packetCommand({ files: ["file.txt"], write: "linked-outside/cloud-packet.json" })).rejects.toThrow(/symlink|inside the current project/i);
+      await expect(readFile(path.join(outside, "cloud-packet.json"), "utf8")).rejects.toThrow(/ENOENT/);
+    } finally {
+      process.chdir(originalCwd);
+    }
   });
 });
