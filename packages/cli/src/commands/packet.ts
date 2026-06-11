@@ -4,7 +4,7 @@ import prompts from "prompts";
 import { buildContext } from "@afus/context";
 import { AnthropicProvider } from "@afus/providers";
 import { buildPacket, formatFullPacketReview, formatPacketPreview, loadConfig, type AfusConfig } from "@afus/privacy";
-import { saveAudit } from "@afus/storage";
+import { saveAuditRecord, updateAuditOutcome } from "@afus/storage";
 import { resolveInsideCwd, runCommand as runShell } from "@afus/tools";
 import { checkCommandPermission, confirmPermission, type PermissionKind } from "@afus/agent";
 
@@ -67,6 +67,40 @@ export async function writePacketExport(cwd: string, destination: string, packet
   return path.relative(cwd, abs).replaceAll("\\", "/");
 }
 
+export type CloudAsk = (packet: unknown) => Promise<string>;
+export type CloudSendOptions = { retries?: number; timeoutMs?: number };
+
+class CloudSendTimeoutError extends Error {
+  constructor(attempt: number, timeoutMs: number) {
+    super(`Cloud send attempt ${attempt} timed out after ${timeoutMs}ms; not retrying because the provider request may still be in flight`);
+    this.name = "CloudSendTimeoutError";
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, attempt: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new CloudSendTimeoutError(attempt, timeoutMs)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
+export async function sendCloudPacketWithRetry(packet: unknown, ask: CloudAsk, options: CloudSendOptions = {}) {
+  const retries = options.retries ?? 1;
+  const timeoutMs = options.timeoutMs ?? 60_000;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= retries + 1; attempt += 1) {
+    try {
+      return await withTimeout(ask(packet), timeoutMs, attempt);
+    } catch (error) {
+      lastError = error;
+      if (error instanceof CloudSendTimeoutError) break;
+      if (attempt > retries) break;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
 export async function packetCommand(opts: { files?: string[]; error?: string; from?: string; send?: boolean; write?: string }) {
   const cwd = process.cwd();
   const config = loadConfig(cwd);
@@ -91,9 +125,9 @@ export async function packetCommand(opts: { files?: string[]; error?: string; fr
   if (packet.overBudget) throw new Error("Refusing to send cloud packet because it exceeds context.max_cloud_tokens after trimming.");
   console.log(formatFullPacketReview(packet));
   const approval = await prompts({ type: "confirm", name: "ok", message: `Send the full reviewed packet above to ${config.cloud.provider}/${config.cloud.model}?`, initial: false });
-  let packetHash: string | undefined;
+  let auditRecord: { id: number; packetHash: string } | undefined;
   if (config.privacy.audit_cloud_calls) {
-    packetHash = saveAudit(cwd, {
+    auditRecord = saveAuditRecord(cwd, {
       provider: config.cloud.provider,
       model: config.cloud.model,
       taskSummary: packet.task,
@@ -105,11 +139,19 @@ export async function packetCommand(opts: { files?: string[]; error?: string; fr
     });
   }
   if (!approval.ok) {
-    console.log(packetHash ? `Cancelled. Audit metadata saved with packet hash ${packetHash}.` : "Cancelled.");
+    if (auditRecord) updateAuditOutcome(cwd, auditRecord.id, { status: "cancelled" });
+    console.log(auditRecord ? `Cancelled. Audit metadata saved with packet hash ${auditRecord.packetHash}.` : "Cancelled.");
     return;
   }
-  if (config.cloud.provider !== "anthropic") throw new Error(`Cloud provider ${config.cloud.provider} not implemented yet`);
-  const answer = await new AnthropicProvider(config.cloud.model).ask(packet);
-  console.log(answer);
-  if (packetHash) console.log(`Audit metadata saved with packet hash ${packetHash}.`);
+  try {
+    if (config.cloud.provider !== "anthropic") throw new Error(`Cloud provider ${config.cloud.provider} not implemented yet`);
+    const provider = new AnthropicProvider(config.cloud.model);
+    const answer = await sendCloudPacketWithRetry(packet, (payload) => provider.ask(payload));
+    if (auditRecord) updateAuditOutcome(cwd, auditRecord.id, { status: "sent", response: answer });
+    console.log(answer);
+    if (auditRecord) console.log(`Audit metadata saved with packet hash ${auditRecord.packetHash}.`);
+  } catch (error) {
+    if (auditRecord) updateAuditOutcome(cwd, auditRecord.id, { status: "failed", error: (error as Error).message });
+    throw error;
+  }
 }

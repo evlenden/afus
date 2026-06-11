@@ -2,6 +2,7 @@
 set -euo pipefail
 
 force=0
+dry_run=0
 bin_path="${AFUS_INSTALL_BIN:-/usr/local/bin/afus}"
 positional_seen=0
 
@@ -11,12 +12,17 @@ while [ "$#" -gt 0 ]; do
       force=1
       shift
       ;;
+    --dry-run)
+      dry_run=1
+      shift
+      ;;
     -h|--help)
       cat <<'USAGE'
-Usage: ./scripts/install-local.sh [--force] [BIN_PATH]
+Usage: ./scripts/install-local.sh [--force] [--dry-run] [BIN_PATH]
 
 Installs an `afus` wrapper. Defaults to /usr/local/bin/afus.
 Run `pnpm build` first; this script does not run package scripts with elevated privileges.
+Use --dry-run to validate paths and print what would be installed without writing files.
 If /usr/local/bin is not writable, pass a user-writable path such as ~/.local/bin/afus.
 USAGE
       exit 0
@@ -56,14 +62,34 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
+bin_dir="$(dirname -- "$bin_path")"
+bin_name="$(basename -- "$bin_path")"
+
+if [ "$dry_run" -eq 1 ]; then
+  if [ -d "$bin_dir" ]; then
+    bin_dir_abs="$(cd -- "$bin_dir" && pwd -P)"
+  else
+    parent_dir="$(dirname -- "$bin_dir")"
+    parent_abs="$(cd -- "$parent_dir" 2>/dev/null && pwd -P || pwd -P)"
+    bin_dir_abs="$parent_abs/$(basename -- "$bin_dir")"
+  fi
+  candidate="$bin_dir_abs/$bin_name"
+  echo "Would install afus -> $candidate"
+  echo "Wrapper target: $TARGET"
+  if [ -f "$TARGET" ]; then
+    echo "Built CLI: present"
+  else
+    echo "Built CLI: missing; run 'pnpm build' before a real install"
+  fi
+  exit 0
+fi
+
 if [ ! -f "$TARGET" ]; then
   echo "error: built CLI not found at $TARGET" >&2
   echo "Run 'pnpm build' from $AFUS_ROOT, then rerun this installer." >&2
   exit 1
 fi
 
-bin_dir="$(dirname -- "$bin_path")"
-bin_name="$(basename -- "$bin_path")"
 install -d -- "$bin_dir"
 bin_dir_abs="$(cd -- "$bin_dir" && pwd -P)"
 bin_path="$bin_dir_abs/$bin_name"

@@ -1,7 +1,11 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
+
+const execFileAsync = promisify(execFile);
 
 describe("OSS readiness docs", () => {
   it("ships examples, architecture docs, release notes, and issue plan", async () => {
@@ -32,6 +36,17 @@ describe("OSS readiness docs", () => {
     expect(script).toContain(".bin/afus");
   });
 
+  it("local installer supports a no-write dry run for global install diagnostics", async () => {
+    const root = process.cwd();
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "afus-install-dry-run-"));
+    const target = path.join(tmp, "bin", "afus");
+    const { stdout } = await execFileAsync("bash", [path.join(root, "scripts", "install-local.sh"), "--dry-run", target], { cwd: root });
+
+    expect(stdout).toContain("Would install afus");
+    expect(stdout).toContain(target);
+    await expect(fs.stat(target)).rejects.toThrow(/ENOENT/);
+  });
+
   it("ships a one-command release check wired into package.json and release docs", async () => {
     const root = process.cwd();
     const releaseCheckPath = path.join(root, "scripts", "release-check.sh");
@@ -59,6 +74,14 @@ describe("OSS readiness docs", () => {
     expect(readme).toContain("afus packet");
     expect(readme).toContain("--write");
     expect(readme).toContain("redacted cloud packet");
+    expect(readme).toContain("retries");
+    expect(readme).toContain("audit outcome");
+  });
+
+  it("documents install-local dry-run diagnostics", async () => {
+    const root = process.cwd();
+    const readme = await fs.readFile(path.join(root, "README.md"), "utf8");
+    expect(readme).toContain("install-local.sh --dry-run");
   });
 
   it("includes OSS governance docs: SECURITY.md, CONTRIBUTING.md, and CHANGELOG.md", async () => {

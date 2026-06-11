@@ -2,7 +2,7 @@ import { mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { ensurePacketFromCommandAllowed, packetCommand } from "./packet.js";
+import { ensurePacketFromCommandAllowed, packetCommand, sendCloudPacketWithRetry } from "./packet.js";
 import { AfusConfigSchema, DEFAULT_CONFIG } from "@afus/privacy";
 import YAML from "yaml";
 
@@ -75,5 +75,21 @@ describe("packet command", () => {
     } finally {
       process.chdir(originalCwd);
     }
+  });
+
+  it("retries transient cloud send failures before returning an answer", async () => {
+    const ask = vi.fn()
+      .mockRejectedValueOnce(new Error("rate limited"))
+      .mockResolvedValueOnce("cloud answer");
+
+    await expect(sendCloudPacketWithRetry({ task: "fix" }, ask, { retries: 1, timeoutMs: 100 })).resolves.toBe("cloud answer");
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("times out stalled cloud sends without retrying a possibly in-flight request", async () => {
+    const ask = vi.fn(() => new Promise<string>(() => {}));
+
+    await expect(sendCloudPacketWithRetry({ task: "fix" }, ask, { retries: 3, timeoutMs: 5 })).rejects.toThrow(/timed out/i);
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 });

@@ -12,6 +12,8 @@ export type AuditEntry = {
   approved: boolean;
 };
 
+export type AuditOutcome = { status: "sent"; response: string } | { status: "failed"; error: string } | { status: "cancelled" };
+
 const auditSecretPatterns: RegExp[] = [
   /\b(?:API_KEY|TOKEN|SECRET|PASSWORD|PRIVATE_KEY)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"']+)/gi,
   /(?:postgres|postgresql|mysql|mongodb|redis):\/\/[^\s"']+/gi,
@@ -31,11 +33,12 @@ function redactAuditText(text: string) {
   return redacted;
 }
 
-export function saveAudit(cwd: string, entry: AuditEntry) {
+export function saveAuditRecord(cwd: string, entry: AuditEntry) {
   const db = openAfusDb(cwd);
   const safeTaskSummary = redactAuditText(entry.taskSummary);
   const packetHash = crypto.createHash("sha256").update(JSON.stringify(entry.packet)).digest("hex");
-  db.prepare(`INSERT INTO cloud_audit (timestamp, provider, model, task_summary, packet_hash, included, redactions, token_estimate, approved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+  const status = entry.approved ? "pending" : "cancelled";
+  const result = db.prepare(`INSERT INTO cloud_audit (timestamp, provider, model, task_summary, packet_hash, included, redactions, token_estimate, approved, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     new Date().toISOString(),
     entry.provider,
     entry.model,
@@ -44,9 +47,29 @@ export function saveAudit(cwd: string, entry: AuditEntry) {
     JSON.stringify(entry.included),
     JSON.stringify(entry.redactions),
     entry.tokenEstimate,
-    entry.approved ? 1 : 0
+    entry.approved ? 1 : 0,
+    status
   );
-  return packetHash;
+  return { id: Number(result.lastInsertRowid), packetHash };
+}
+
+export function saveAudit(cwd: string, entry: AuditEntry) {
+  return saveAuditRecord(cwd, entry).packetHash;
+}
+
+export function updateAuditOutcome(cwd: string, auditId: number, outcome: AuditOutcome) {
+  const db = openAfusDb(cwd);
+  const completedAt = new Date().toISOString();
+  if (outcome.status === "sent") {
+    const responseHash = crypto.createHash("sha256").update(outcome.response).digest("hex");
+    db.prepare(`UPDATE cloud_audit SET status = ?, response_hash = ?, error = NULL, completed_at = ? WHERE id = ?`).run("sent", responseHash, completedAt, auditId);
+    return;
+  }
+  if (outcome.status === "failed") {
+    db.prepare(`UPDATE cloud_audit SET status = ?, response_hash = NULL, error = ?, completed_at = ? WHERE id = ?`).run("failed", redactAuditText(outcome.error), completedAt, auditId);
+    return;
+  }
+  db.prepare(`UPDATE cloud_audit SET status = ?, response_hash = NULL, error = NULL, completed_at = ? WHERE id = ?`).run("cancelled", completedAt, auditId);
 }
 
 export function listAudits(cwd: string, limit = 20) {
